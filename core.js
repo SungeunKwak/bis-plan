@@ -342,7 +342,7 @@ function subChat(path) {
   if (S.chatPath === path) return;
   unsub('chat'); S.chatPath = path; S.chat = []; renderChat();
   S.un.chat = S.db.collection(path).orderBy('at', 'desc').limit(60).onSnapshot(s => {
-    S.chat = s.docs.map(d => d.data()).reverse(); S.chat.forEach(m => { if (m.av && m.by) S.avCache[m.by] = m.av; }); renderChat();
+    const all = s.docs.map(d => d.data()).reverse(); S.chat = chatToday(all); if (all.length > S.chat.length && Math.random() < .5) pruneChat(path); S.chat.forEach(m => { if (m.av && m.by) S.avCache[m.by] = m.av; }); renderChat();
   }, () => {});
 }
 function chatBlocked() {
@@ -356,12 +356,39 @@ async function sendChat(text) {
   const b = chatBlocked(); if (b) { toast(b); return; }
   try {
     await S.db.collection(S.chatPath).add({ by: S.pid, name: S.name || '누군가', av: S.av || '', text, at: Date.now() });
-    if (Math.random() < 0.08) pruneChat(S.chatPath);
   } catch (e) { toast('메시지를 보내지 못했어요.'); }
+}
+/* 매일 밤 12시(한국 시간)에 방·채팅을 모두 리셋 */
+const KST = 9 * 3600e3, DAY = 86400e3;
+const dayStart = (t = Date.now()) => Math.floor((t + KST) / DAY) * DAY - KST;
+const roomExpired = r => !r || !r.createdAt || r.createdAt < dayStart();
+const chatToday = a => (a || []).filter(m => (m.at || 0) >= dayStart());
+function midnightWatch() {
+  const d = dayStart(); if (S.day === d) return;
+  const first = !S.day; S.day = d; if (first) return;
+  S.pruneAt = 0; S.chat = chatToday(S.chat);
+  if (S.view === 'room' && S.room && roomExpired(S.room)) { toast('밤 12시가 지나 방이 리셋됐어요.'); if (S.room.hostId === S.pid) deleteRoom(S.code); goLobby(); return; }
+  if (S.chatPath) pruneChat(S.chatPath);
+  pruneRooms(); renderChat(); if (S.view === 'lobby') renderLobby();
+}
+setInterval(() => { try { midnightWatch(); } catch (e) {} }, 20e3);
+async function deleteRoom(code) {
+  try {
+    for (const sub of ['players', 'chat']) {
+      const q = await S.db.collection(`rooms/${code}/${sub}`).limit(200).get();
+      for (const d of q.docs) await S.db.collection(`rooms/${code}/${sub}`).doc(d.id).delete().catch(() => {});
+    }
+    await S.db.doc('rooms/' + code).delete();
+  } catch (e) {}
+}
+async function pruneRooms() {
+  if (S.pruneAt && Date.now() - S.pruneAt < 10 * 60e3) return;
+  S.pruneAt = Date.now();
+  for (const r of (S.rooms || []).filter(roomExpired).slice(0, 5)) if (r.code) await deleteRoom(r.code);
 }
 async function pruneChat(path) {
   try {
-    const s = await S.db.collection(path).where('at', '<', Date.now() - 86400000).limit(20).get();
+    const s = await S.db.collection(path).where('at', '<', dayStart()).limit(20).get();
     for (const d of s.docs) await S.db.collection(path).doc(d.id).delete();
   } catch (e) {}
 }
@@ -373,7 +400,7 @@ function goLobby() {
   if (/^#room-/.test(location.hash)) location.hash = 'lobby';
   shell(); subChat('lobby/main/chat');
   if (!S.un.rooms) S.un.rooms = S.db.collection('rooms').orderBy('createdAt', 'desc').limit(30).onSnapshot(s => {
-    S.rooms = s.docs.map(d => d.data()); S.rooms.forEach(r => { if (r.hostAv && r.hostId) S.avCache[r.hostId] = r.hostAv; }); renderLobby();
+    S.rooms = s.docs.map(d => d.data()); setTimeout(pruneRooms, 1500); S.rooms.forEach(r => { if (r.hostAv && r.hostId) S.avCache[r.hostId] = r.hostAv; }); renderLobby();
   }, () => {});
   renderLobby();
 }
@@ -383,6 +410,7 @@ async function enterRoom(code) {
   if (!needName()) return;
   const s = await S.db.doc('rooms/' + code).get().catch(() => null);
   if (!s || !s.exists || s.data().phase === 'closed') { toast(`${code} 방을 찾을 수 없어요.`); return; }
+  if (roomExpired(s.data())) { toast('밤 12시가 지나 닫힌 방이에요. 새 방을 만들어 주세요.'); deleteRoom(code); return; }
   unsub('room'); unsub('players');
   S.view = 'room'; S.code = code; S.room = s.data(); S.roomSeen = true; S.players = []; S.local = null;
   location.hash = 'room-' + code;
@@ -396,6 +424,7 @@ async function enterRoom(code) {
       if (!d.metadata || !d.metadata.fromCache) { toast('방이 닫혔어요.'); goLobby(); }
       return;
     }
+    if (roomExpired(d.data())) { toast('밤 12시가 지나 방이 리셋됐어요.'); if (d.data().hostId === S.pid) deleteRoom(code); goLobby(); return; }
     S.room = d.data(); renderRoom(); hostRun();
   }, () => {});
   S.un.players = S.db.collection(`rooms/${code}/players`).onSnapshot(q => {
@@ -410,6 +439,7 @@ async function leaveRoom() {
 }
 async function createRoom(game) {
   if (!needName()) return;
+  if (!BIS.games[game]) game = BIS.games[LS.get('bisplan-lastgame', '')] ? LS.get('bisplan-lastgame', '') : BIS.list[0];
   const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
   let code = '';
   for (let i = 0; i < 6; i++) {
@@ -480,7 +510,7 @@ const STEPS = `<div class="steps">
 <div class="step"><svg viewBox="0 0 120 90" aria-hidden="true"><rect x="20" y="14" width="80" height="62" rx="12" fill="#000"/><text x="60" y="54" text-anchor="middle" font-family="Inter,sans-serif" font-weight="700" font-size="22" letter-spacing="4" fill="#fff">ABCD</text><circle cx="98" cy="18" r="12" fill="#ffd400"/><path d="M93 18l4 4 7-8" stroke="#000" stroke-width="3" fill="none" stroke-linecap="round"/></svg><b>2. 방 만들고 코드 공유</b><span>4글자 코드를 메신저로</span></div>
 <div class="step"><svg viewBox="0 0 120 90" aria-hidden="true"><ellipse cx="60" cy="56" rx="44" ry="18" fill="#fff"/><circle cx="26" cy="34" r="10" fill="#e63946"/><circle cx="48" cy="24" r="10" fill="#2a9d8f"/><circle cx="72" cy="24" r="10" fill="#1d4ed8"/><circle cx="94" cy="34" r="10" fill="#f77f00"/><rect x="46" y="44" width="28" height="22" rx="4" fill="#000"/><rect x="50" y="48" width="20" height="14" rx="2" fill="#fff"/></svg><b>3. 다 같이 플레이</b><span>최대 12명, 채팅도 함께</span></div>
 </div>`;
-const EMPTY_ROOMS = `<div class="emptyart"><svg viewBox="0 0 160 100" aria-hidden="true"><ellipse cx="80" cy="88" rx="56" ry="7" fill="#000" opacity=".08"/><rect x="52" y="14" width="56" height="74" rx="6" fill="#fff" stroke="#000" stroke-width="3"/><rect x="60" y="22" width="40" height="66" rx="3" fill="#efefef"/><circle cx="92" cy="56" r="3.5" fill="#000"/><path d="M118 30l10-6M120 44h12M118 58l10 6" stroke="#afafaf" stroke-width="3" stroke-linecap="round"/></svg><p>아직 열린 방이 없어요.<br>게임을 골라 첫 방을 열어 보세요.</p></div>`;
+const EMPTY_ROOMS = `<div class="emptyart"><svg viewBox="0 0 160 100" aria-hidden="true"><ellipse cx="80" cy="88" rx="56" ry="7" fill="#000" opacity=".08"/><rect x="52" y="14" width="56" height="74" rx="6" fill="#fff" stroke="#000" stroke-width="3"/><rect x="60" y="22" width="40" height="66" rx="3" fill="#efefef"/><circle cx="92" cy="56" r="3.5" fill="#000"/><path d="M118 30l10-6M120 44h12M118 58l10 6" stroke="#afafaf" stroke-width="3" stroke-linecap="round"/></svg><p>아직 열린 방이 없어요.<br>위의 ‘새 방 만들기’로 첫 방을 열어 보세요.</p><button type="button" class="btn sm pri" data-act="create"><i class="ph-fill ph-plus-circle"></i> 새 방 만들기</button></div>`;
 
 function avPickerHTML() {
   const A = h.AVS(), tabs = [['animal', '동물', 'ph-paw-print'], ['woman', '여자', 'ph-gender-female'], ['man', '남자', 'ph-gender-male']];
@@ -514,15 +544,17 @@ function shell() {
       <label class="fld"><span><i class="ph ph-key"></i> 방 코드</span><input id="jcode" maxlength="4" autocomplete="off" placeholder="ABCD" class="codein"></label>
       <button class="btn yel"><i class="ph-bold ph-sign-in"></i> 입장</button>
     </form>
+    <div class="newroom"><button type="button" class="btn pri lg newb" data-act="create"><i class="ph-fill ph-plus-circle"></i> 새 방 만들기</button><span>방을 열고, 안에서 게임을 골라 계속 바꿔 가며 즐겨요.</span></div>
   </div>
   <div class="heroart">${HERO}</div>
 </div></header>
+<div class="avpop" id="ginfo" hidden role="dialog" aria-label="게임 소개"></div>
 <div class="avpop" id="avpop" hidden role="dialog" aria-label="아바타 고르기"><div class="avbox">${avPickerHTML()}</div></div>
 ${S.mock ? `<div class="mockbar"><i class="ph ph-plugs"></i> 공유 저장소에 연결되지 않아 <b>이 브라우저의 탭끼리만</b> 함께할 수 있어요. 팀원과 하려면 claude.ai에 공유된 링크로 열어 주세요.</div>` : ''}
 <main class="wrap lob">
   <section class="lobmain">
     ${STEPS}
-    <h2 class="sec"><i class="ph ph-game-controller"></i> 방 만들기 <small>게임 카드를 누르면 새 방이 열려요</small></h2>
+    <h2 class="sec"><i class="ph ph-game-controller"></i> 게임 둘러보기 <small>방에 들어가서 이 중 무엇이든 골라 할 수 있어요</small></h2>
     <nav class="catnav">${GROUPS.map(([k, t, ic]) => `<a href="#cat-${k}"><i class="ph ${ic}"></i> ${t}</a>`).join('')}</nav>
     <div id="lob-games"></div>
   </section>
@@ -551,10 +583,18 @@ ${S.mock ? `<div class="mockbar"><i class="ph ph-plugs"></i> 공유 저장소에
   }
   renderChat();
 }
+function ginfoHTML(k) {
+  const g = BIS.games[k]; if (!g) return '';
+  return `<div class="avbox gibox"><header class="avhd"><div><h2>${h.esc(g.name)}</h2><p class="mut sm">${h.esc(g.blurb || '')}</p></div><button type="button" class="btn sm ghost ic" data-act="ginfoclose" aria-label="닫기"><i class="ph ph-x"></i></button></header>
+    <div class="giart">${g.art || ''}</div>
+    <div class="chips wmeta"><span class="chip"><i class="ph ph-users"></i> ${g.min}~${g.max}명</span><span class="chip"><i class="ph ph-timer"></i> ${h.esc(g.time || '')}</span>${g.coop ? '<span class="chip"><i class="ph ph-handshake"></i> 협력</span>' : ''}${h.teamOk(g) ? '<span class="chip"><i class="ph ph-users-three"></i> 개인전·팀전</span>' : ''}${g.noChat ? '<span class="chip dark"><i class="ph ph-chat-slash"></i> 게임 중 채팅 꺼짐</span>' : ''}</div>
+    <ol class="rules">${(g.rules || []).map((x, i) => `<li><span class="rn">${i + 1}</span><span>${h.esc(x)}</span></li>`).join('')}</ol>
+    <footer class="avft"><span class="mut sm"><i class="ph ph-info"></i> 방 안에서 언제든 다른 게임으로 바꿀 수 있어요.</span><button type="button" class="btn pri" data-act="create" data-g="${k}"><i class="ph-fill ph-plus-circle"></i> 새 방 만들기</button></footer></div>`;
+}
 function gcard(k) {
   const g = BIS.games[k];
-  return `<button class="gcard" data-act="create" data-g="${k}">
-    <span class="gart">${g.art || g.icon || ''}<span class="gplay"><i class="ph-fill ph-play"></i> 방 만들기</span></span>
+  return `<button class="gcard" data-act="ginfo" data-g="${k}">
+    <span class="gart">${g.art || g.icon || ''}<span class="gplay"><i class="ph ph-info"></i> 게임 소개</span></span>
     <span class="gtx"><span class="gt">${h.esc(g.name)}</span>
     <span class="gmeta"><span><i class="ph ph-users"></i> ${g.min}~${g.max}명</span><span><i class="ph ph-timer"></i> ${h.esc(String(g.time || '').replace('약 ', ''))}</span>${g.noChat ? '<span title="게임 중 채팅 꺼짐"><i class="ph ph-chat-slash"></i> 채팅 꺼짐</span>' : '<span><i class="ph ph-chat-dots"></i> 채팅 가능</span>'}</span>
     <span class="gd">${h.esc(g.blurb || '')}</span></span></button>`;
@@ -567,7 +607,7 @@ function chatBox() {
 function renderLobby() {
   if (S.view !== 'lobby') return;
   const now = Date.now();
-  const rs = S.rooms.filter(r => r.phase !== 'closed' && r.createdAt > now - 12 * 3600e3);
+  const rs = S.rooms.filter(r => r.phase !== 'closed' && !roomExpired(r));
   setHTML($('#lob-rooms'), rs.length ? `<ul class="rooms">${rs.map(r => {
     const g = BIS.games[r.game];
     const ph = r.phase === 'play' ? ['ing', '게임 중', 'ph-play-circle'] : r.phase === 'end' ? ['end', '결과 보는 중', 'ph-trophy'] : ['wait', '대기 중', 'ph-hourglass-medium'];
@@ -651,11 +691,20 @@ function teamsHTML(R, ids, host) {
     <div class="tgrid">${col('A')}<span class="tvs">VS</span>${col('B')}</div>
     <p class="mut sm"><i class="ph ph-info"></i> ${host ? '참가자를 누르면 상대 팀으로 옮겨요. ' : '진행자가 팀을 나눠요. '}인원이 달라도 시작할 수 있고, 팀 점수는 <b>멤버 평균</b>으로 비교해요.${na !== nb && na && nb ? ` (지금 ${na} 대 ${nb})` : ''}</p></div>`;
 }
+function pickerHTML(R, n, host) {
+  const GR = typeof GROUPS !== 'undefined' ? GROUPS : [['all', '전체', 'ph-squares-four', '']];
+  const cats = GR.map(([k, t, ic]) => [k, t, ic, BIS.list.filter(x => (BIS.games[x].cat || 'solo') === k)]).filter(x => x[3].length);
+  return `<section class="gpick"><div class="gpickh"><h3><i class="ph-fill ph-squares-four"></i> 게임 고르기</h3><span class="mut sm">${host ? '누르면 바로 이 방의 게임이 바뀌어요' : '진행자가 게임을 골라요'}</span></div>
+    ${cats.map(([k, t, ic, gs]) => `<div class="gpcat"><p class="gpct"><i class="ph ${ic}"></i> ${t}</p><div class="gprow">${gs.map(x => { const g = BIS.games[x], on = x === R.game, short = n < g.min;
+      return `<button type="button" class="gp${on ? ' on' : ''}" ${host ? `data-act="pickgame" data-g="${x}"` : 'disabled'} aria-pressed="${on}"><span class="gpa">${g.art || g.icon || ''}</span><b>${h.esc(g.name)}</b><small>${on ? '<i class="ph-fill ph-check-circle"></i> 선택됨' : short ? `<i class="ph ph-user-plus"></i> ${g.min}명부터` : `<i class="ph ph-users"></i> ${g.min}~${g.max}명`}</small></button>`; }).join('')}</div></div>`).join('')}
+  </section>`;
+}
 function waitHTML(c) {
   const R = c.R, G = c.G;
   const ids = S.players.slice().sort((a, b) => (a.at || 0) - (b.at || 0)).map(p => p.id);
   const n = ids.length;
   return `<div class="wait">
+    ${pickerHTML(R, n, c.isHost)}
     <div class="wgrid"><div class="wart">${G.art || G.icon || ''}</div>
     <div><h2>${h.esc(G.name)}</h2><div class="chips wmeta"><span class="chip"><i class="ph ph-tag"></i> ${h.esc(G.tag || '')}</span><span class="chip"><i class="ph ph-users"></i> ${G.min}~${G.max}명</span><span class="chip"><i class="ph ph-timer"></i> ${h.esc(G.time || '')}</span>${G.coop ? '<span class="chip"><i class="ph ph-handshake"></i> 팀 전원 협력</span>' : ''}${G.noChat ? '<span class="chip dark"><i class="ph ph-chat-slash"></i> 게임 중 채팅 꺼짐</span>' : ''}${h.diffChip(R)}${h.modeChip(R)}</div>
     <ol class="rules">${(G.rules || []).map((x, i) => `<li><span class="rn">${i + 1}</span><span>${h.esc(x)}</span></li>`).join('')}</ol></div></div>
@@ -667,7 +716,6 @@ function waitHTML(c) {
         ${n < G.min ? `<p class="mut sm"><i class="ph ph-info"></i> ${G.min}명 이상 모이면 시작할 수 있어요.</p>` : ''}${n > G.max ? `<p class="mut sm"><i class="ph ph-info"></i> 먼저 들어온 ${G.max}명만 참가하고, 나머지는 관전해요.</p>` : ''}
         ${h.teamOk(G) ? `<div class="fld"><span><i class="ph ph-users-three"></i> 대결 방식</span><div class="dseg two" role="radiogroup">${[['solo', '개인전', 'ph-user', '각자 점수로 순위'], ['team', '팀전', 'ph-users-three', '두 팀 평균 점수 대결']].map(m => `<button type="button" role="radio" aria-checked="${(R.mode || 'solo') === m[0]}" class="${(R.mode || 'solo') === m[0] ? 'on' : ''}" data-act="mode" data-v="${m[0]}"><i class="ph-fill ${m[2]}"></i><b>${m[1]}</b><small>${m[3]}</small></button>`).join('')}</div></div>` : ''}
         <div class="fld"><span><i class="ph ph-gauge"></i> 난이도</span><div class="dseg" role="radiogroup">${h.DIFFS.map((d, i) => `<button type="button" role="radio" aria-checked="${h.lv(R) === i}" class="${h.lv(R) === i ? 'on' : ''} d-${d[0]}" data-act="diff" data-v="${d[0]}"><i class="ph-fill ${d[2]}"></i><b>${d[1]}</b>${G.diffs && G.diffs[i] ? `<small>${h.esc(G.diffs[i])}</small>` : ''}</button>`).join('')}</div></div>
-        <label class="fld"><span><i class="ph ph-swap"></i> 게임 바꾸기</span><select id="gsel" data-keep="no">${BIS.list.map(k => `<option value="${k}" ${k === R.game ? 'selected' : ''}>${h.esc(BIS.games[k].name)}</option>`).join('')}</select></label>
         <button class="btn sm ghost danger" data-act="closeroom"><i class="ph ph-x-circle"></i> 방 닫기</button>`
       : `${G.diffs ? `<p class="mut sm"><i class="ph ph-gauge"></i> 난이도 ${h.DIFFS[h.lv(R)][1]} · ${h.esc(G.diffs[h.lv(R)])}</p>` : ''}<div class="waitmsg"><span class="spin"><i class="ph ph-hourglass-medium"></i></span><p>진행자 <b>${h.esc(R.hostName || nameOf(R.hostId))}</b> 님이 게임을 시작하기를 기다리는 중이에요.</p></div>`}</div></div>
   </div>`;
@@ -710,7 +758,7 @@ function endHTML(c) {
   top += boardHTML(G);
   let extra = ''; try { extra = G.endView ? G.endView(c) : ''; } catch (e) {}
   return `<div class="end">${top}${extra}
-    ${c.isHost ? `<div class="row gap"><button class="btn pri lg" data-act="start"><i class="ph-bold ph-arrow-clockwise"></i> 한 판 더</button><button class="btn" data-act="tolobby"><i class="ph ph-swap"></i> 대기실로 (게임 바꾸기)</button></div>` : `<p class="waitmsg"><span class="spin"><i class="ph ph-hourglass-medium"></i></span> 진행자가 다음 게임을 고르는 중이에요.</p>`}</div>`;
+    ${c.isHost ? `<div class="row gap"><button class="btn pri lg" data-act="start"><i class="ph-bold ph-arrow-clockwise"></i> 한 판 더</button><button class="btn" data-act="tolobby"><i class="ph ph-squares-four"></i> 다른 게임 고르기</button></div>` : `<p class="waitmsg"><span class="spin"><i class="ph ph-hourglass-medium"></i></span> 진행자가 다음 게임을 고르는 중이에요.</p>`}</div>`;
 }
 function sideHTML(c) {
   const R = c.R, G = c.G;
@@ -737,6 +785,9 @@ function sideHTML(c) {
 
 /* ---------- 이벤트 ---------- */
 const ACT = {
+  ginfo: el => { const p = $('#ginfo'); if (!p) return; p.innerHTML = ginfoHTML(el.dataset.g); p.hidden = false; },
+  ginfoclose: () => { const p = $('#ginfo'); if (p) p.hidden = true; },
+  pickgame: el => { const g = el.dataset.g; if (!BIS.games[g] || !S.room || S.room.phase === 'play') return; LS.set('bisplan-lastgame', g); h.hostMut(r => { r.game = g; if (!h.teamOk(BIS.games[g])) r.mode = 'solo'; }); },
   avpick: () => { const p = $('#avpop'); if (!p) return; S.avTab = (h.AVS()[S.av] || {}).kind || 'animal'; avRefresh(); p.hidden = false; const b = $('.avpick'); if (b) b.setAttribute('aria-expanded', 'true'); },
   avclose: () => { const p = $('#avpop'); if (p) p.hidden = true; const b = $('.avpick'); if (b) b.setAttribute('aria-expanded', 'false'); },
   avtab: el => { S.avTab = el.dataset.v; avRefresh(); },
@@ -773,6 +824,7 @@ function gameHandler(kind, name) {
 }
 document.addEventListener('click', e => {
   if (e.target.id === 'avpop') { ACT.avclose(); return; }
+  if (e.target.id === 'ginfo') { ACT.ginfoclose(); return; }
   const el = e.target.closest('[data-act]'); if (!el || el.disabled) return;
   const n = el.dataset.act;
   const f = ACT[n] || gameHandler('acts', n);
