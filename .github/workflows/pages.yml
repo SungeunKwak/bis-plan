@@ -1,0 +1,49 @@
+name: Deploy BI's PLAN
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build site
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
+            echo "::error::저장소 Settings → Secrets and variables → Actions 에 SUPABASE_URL, SUPABASE_ANON_KEY 를 등록해 주세요."
+            exit 1
+          fi
+          mkdir -p _site/games
+          cp index.html core.js avatars.js _site/
+          cp games/*.js _site/games/
+          jq -n --arg u "$SUPABASE_URL" --arg k "$SUPABASE_ANON_KEY" \
+            '"window.BIS_CONFIG = " + ({supabaseUrl: $u, supabaseAnonKey: $k} | tojson) + ";"' -r > _site/config.js
+          sed -i 's|<script src="avatars.js"></script>|<script src="config.js"></script>\n<script src="avatars.js"></script>|' _site/index.html
+          grep -q 'src="config.js"' _site/index.html
+          touch _site/.nojekyll
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deploy
+        uses: actions/deploy-pages@v4

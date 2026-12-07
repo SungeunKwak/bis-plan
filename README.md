@@ -1,0 +1,39 @@
+# BI's PLAN
+
+팀원끼리 최대 12명이 함께하는 브라우저 두뇌 게임 16종. 링크만 있으면 가입·로그인 없이 들어와서 플레이할 수 있습니다.
+
+- 사이트: GitHub Pages (정적 파일)
+- 게임 상태·채팅·랭킹: Supabase (표 `bis_docs` 하나 + Realtime)
+
+## 처음 한 번 설정
+
+### 1. Supabase
+1. Supabase 대시보드에서 프로젝트를 고릅니다(새로 만들어도 됩니다).
+2. **SQL Editor** → `supabase/schema.sql` 내용을 통째로 붙여 넣고 **Run**.
+3. **Project Settings → API**에서 두 값을 확인합니다.
+   - Project URL (`https://xxxx.supabase.co`)
+   - `anon` `public` 키
+
+> anon 키는 브라우저에 공개되도록 만들어진 키라 사이트에 포함됩니다. `service_role` 키는 절대 넣지 마세요.
+
+### 2. GitHub
+1. 이 폴더를 저장소로 올립니다(`main` 브랜치).
+2. 저장소 **Settings → Secrets and variables → Actions → New repository secret**
+   - `SUPABASE_URL` = Project URL
+   - `SUPABASE_ANON_KEY` = anon 키
+3. **Settings → Pages → Build and deployment → Source: GitHub Actions**
+4. **Actions → Deploy BI's PLAN → Run workflow** (이후에는 `main`에 push할 때마다 자동 배포)
+5. 배포가 끝나면 `https://<계정>.github.io/<저장소>/` 주소를 팀원에게 공유합니다.
+
+## 알아 둘 점
+- 링크를 아는 누구나 들어올 수 있고, 데이터도 누구나 읽고 쓸 수 있습니다(가벼운 사내 놀이용 설계). 민감한 정보는 채팅에 쓰지 마세요.
+- 손패 같은 숨은 정보는 개발자 도구로 볼 수 있습니다.
+- 한 브라우저는 한 사람으로 인식합니다. 혼자 여러 명을 테스트하려면 다른 브라우저나 시크릿 창을 쓰세요.
+- 2일 넘은 방·채팅은 `select public.bis_cleanup();`으로 지울 수 있고, `schema.sql` 맨 아래 주석을 풀면 매일 자동 정리됩니다. 랭킹은 남습니다.
+- Supabase 무료 플랜은 일주일 동안 접속이 없으면 프로젝트가 일시 중지될 수 있습니다. 대시보드에서 다시 켜면 됩니다.
+
+## 파일
+- `index.html`, `core.js`, `avatars.js`, `games/*.js` — 사이트
+- `supabase/schema.sql` — DB 설정
+- `.github/workflows/pages.yml` — 배포 (Secrets로 `config.js`를 만들어 넣음)
+- `GAME_API.md` — 게임 추가용 개발 문서
