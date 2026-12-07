@@ -10,9 +10,9 @@ const who = (c, p, s) => `<span class="fence-who">${av(p, s)}<span>${h.esc(c.nm(
 const RT = 5000, ROUNDS = 3, PTS = [3, 2, 1];
 /* 난이도별: 판 크기, 제한 시간, 숫자 공개 비율, 정답 하나뿐인지(uniq) */
 const CFG = [
-  { n: 5, qt: 240000, show: [0.66, 0.74], uniq: false },
-  { n: 6, qt: 270000, show: [0.5, 0.56], uniq: true },
-  { n: 7, qt: 330000, show: [0.37, 0.43], uniq: true }
+  { n: 7, qt: 300000, show: [0.5, 0.58], uniq: true },
+  { n: 8, qt: 390000, show: [0.42, 0.5], uniq: true },
+  { n: 10, qt: 540000, show: [0.36, 0.42], uniq: true }
 ];
 /* n×n 판의 선 번호: 가로 선 id = r*n+c (r 0..n, c 0..n-1), 세로 선 id = (n+1)*n + r*(n+1)+c (r 0..n-1, c 0..n), 꼭짓점 id = r*(n+1)+c */
 const GEO = {};
@@ -240,7 +240,7 @@ const ART = (() => {
 
 document.head.insertAdjacentHTML('beforeend', `<style>
 .g-fence .fence-wrap{display:grid;place-items:center;background:#fff;border-radius:16px;padding:10px;box-shadow:var(--sh1)}
-.g-fence .fence-svg{width:min(100%,440px);height:auto;display:block;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+.g-fence .fence-svg{width:min(100%,560px);height:auto;display:block;touch-action:manipulation;user-select:none;-webkit-user-select:none}
 .g-fence .fence-n{font:700 28px Inter,"Noto Sans KR",sans-serif;fill:#000;text-anchor:middle;dominant-baseline:central}
 .g-fence .fence-n.ok{fill:var(--ok)}.g-fence .fence-n.over{fill:var(--bad)}.g-fence .fence-n.hid{fill:var(--mut);opacity:.55}
 .g-fence .fence-rail{stroke:#6b4423;stroke-width:9}
@@ -304,9 +304,9 @@ BIS.reg('fence', {
     '칸 안 숫자는 그 칸의 네 변 중 울타리가 지나가는 변의 개수예요. 숫자 없는 칸은 몇 개든 괜찮아요.',
     '울타리는 갈림길 없이 한 줄로 이어져야 하고, 여러 개로 나뉘면 안 돼요.',
     '가장 먼저 완성한 사람 3점, 두 번째 2점, 세 번째 1점이에요.',
-    `난이도가 높을수록 판이 크고 숫자가 적어요. 중·상은 정답이 하나뿐이에요. 모두 ${ROUNDS}라운드예요.`
+    `하 7×7, 중 8×8, 상 10×10이고 난이도가 높을수록 숫자가 적어요. 모든 문제는 정답이 하나뿐이에요. 모두 ${ROUNDS}라운드예요.`
   ],
-  diffs: ['5×5 · 4분', '6×6 · 답 1개 · 4분반', '7×7 · 답 1개 · 5분반'],
+  diffs: ['7×7 · 답 1개 · 5분', '8×8 · 답 1개 · 6분반', '10×10 · 답 1개 · 9분'],
   init(order, now, R) { const st = { r: 1, R: ROUNDS, cf: h.clone(h.byDiff(R, CFG)), hist: [] }; newRound(st, now); return st; },
   timer(st) { return st ? st.end : null; },
   pending(c) { const st = c.st; if (st.ph !== 'q') return []; return c.order.filter(p => c.present.has(p) && !st.solved.includes(p)); },

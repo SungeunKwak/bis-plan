@@ -369,14 +369,57 @@ async function deleteRoom(code) {
     await S.db.doc('rooms/' + code).delete();
   } catch (e) {}
 }
-/* ---------- 관리자: 열린 방·채팅 한 번에 지우기 ---------- */
+/* ---------- 관리자: 열린 방·채팅 한 번에 지우기 ----------
+   웹 사이트(Supabase)에서만 열린다. Supabase Auth로 로그인한 계정이 bis_admins 표에 있어야 하고,
+   지우기는 DB 함수 bis_admin_wipe가 관리자인지 다시 확인한 뒤에 실행한다. */
+const ADM_FLAG = 'bisplan-admin';
+function admClient() {
+  if (S.admSb) return S.admSb;
+  if (!S.web || !S.sbBase || !window.supabase) return null;
+  S.admSb = window.supabase.createClient(S.sbBase, S.sbKey, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'bis-admin' } });
+  return S.admSb;
+}
 async function goAdmin() {
   if (S.view === 'room') { unsub('room'); unsub('players'); unsub('board'); clearTimeout(S.hostTimer); S.code = null; S.room = null; S.players = []; }
-  S.view = 'admin'; S.adm = S.adm || { rooms: null, chat: null, busy: '' };
+  S.view = 'admin'; S.adm = S.adm || { rooms: null, chat: null, busy: '', auth: '' };
   if (location.hash !== '#admin') location.hash = 'admin';
-  shell(); renderAdmin(); adminLoad();
+  shell(); adminAuth();
+}
+async function adminAuth() {
+  const A = S.adm, sb = admClient();
+  if (!sb) { A.auth = 'na'; return renderAdmin(); }
+  A.auth = 'checking'; renderAdmin();
+  try {
+    const { data } = await sb.auth.getSession();
+    if (!data || !data.session) { A.auth = 'out'; LS.set(ADM_FLAG, false); return renderAdmin(); }
+    A.email = (data.session.user && data.session.user.email) || '';
+    const r = await sb.rpc('bis_is_admin');
+    if (r.error) throw r.error;
+    A.auth = r.data === true ? 'ok' : 'denied';
+  } catch (e) { console.error(e); A.auth = 'err'; }
+  LS.set(ADM_FLAG, A.auth === 'ok');
+  renderAdmin();
+  if (A.auth === 'ok') adminLoad();
+}
+async function adminLogin(el) {
+  const sb = admClient(), A = S.adm; if (!sb || A.busy) return;
+  const email = (el.querySelector('#adm-email').value || '').trim(), pw = el.querySelector('#adm-pw').value || '';
+  if (!email || !pw) return toast('이메일과 비밀번호를 넣어 주세요.');
+  A.busy = 'login'; renderAdmin();
+  const { error } = await sb.auth.signInWithPassword({ email, password: pw }).catch(e => ({ error: e }));
+  const p = $('#adm-pw'); if (p) p.value = '';
+  A.busy = '';
+  if (error) { A.auth = 'out'; renderAdmin(); return toast('로그인하지 못했어요. 이메일과 비밀번호를 확인해 주세요.'); }
+  adminAuth();
+}
+async function adminLogout() {
+  const sb = admClient(); if (sb) await sb.auth.signOut().catch(() => {});
+  LS.set(ADM_FLAG, false);
+  Object.assign(S.adm, { auth: 'out', rooms: null, chat: null, email: '', arm: '' });
+  renderAdmin(); toast('로그아웃했어요.');
 }
 async function adminLoad() {
+  if (S.adm.auth !== 'ok') return;
   try {
     const rs = await S.db.collection('rooms').limit(300).get(), cs = await S.db.collection('lobby/main/chat').limit(1000).get();
     S.adm.rooms = rs.docs.map(d => Object.assign({ id: d.id }, d.data())); S.adm.chat = cs.docs.length;
@@ -385,10 +428,26 @@ async function adminLoad() {
 }
 function renderAdmin() {
   const el = $('#adm'); if (!el || S.view !== 'admin') return;
-  const A = S.adm, rooms = A.rooms, busy = A.busy, ld = rooms == null;
+  const A = S.adm, busy = A.busy;
+  if (A.auth !== 'ok') {
+    let body;
+    if (A.auth === 'na') body = `<p class="mut"><i class="ph ph-lock-key"></i> 관리자 기능은 공유 저장소에 연결된 웹 사이트에서만 쓸 수 있어요.</p>`;
+    else if (A.auth === 'checking' || !A.auth) body = `<p class="mut">확인하는 중…</p>`;
+    else if (A.auth === 'denied') body = `<p class="mut"><i class="ph ph-prohibit"></i> 이 계정(${h.esc(A.email || '')})은 관리자가 아니에요.</p><button type="button" class="btn ghost" data-act="adminlogout"><i class="ph ph-sign-out"></i> 로그아웃</button>`;
+    else body = `${A.auth === 'err' ? '<p class="mut"><i class="ph ph-warning-circle"></i> 관리자 확인에 실패했어요. Supabase에 admin.sql을 실행했는지 확인해 주세요.</p>' : ''}
+      <form class="admlogin" data-form="adminlogin">
+        <label>이메일<input id="adm-email" type="email" autocomplete="username" required></label>
+        <label>비밀번호<input id="adm-pw" type="password" autocomplete="current-password" data-keep="no" required></label>
+        <button class="btn pri" ${busy ? 'disabled' : ''}><i class="ph-bold ph-sign-in"></i> ${busy === 'login' ? '로그인 중…' : '관리자 로그인'}</button>
+      </form>`;
+    setHTML(el, `<section class="sidecard admcard admgate"><h2 class="sec"><i class="ph ph-lock-key"></i> 관리자만 들어올 수 있어요</h2>${body}</section>`);
+    return;
+  }
+  const rooms = A.rooms, ld = rooms == null;
   const live = ld ? [] : rooms.filter(r => r.phase !== 'closed');
   const gn = g => (BIS.games[g] && BIS.games[g].name) || g || '-';
-  setHTML(el, `<p class="mut admnote"><i class="ph ph-warning-circle"></i> 지운 방과 채팅은 되돌릴 수 없어요. 방 안에 있던 사람은 로비로 돌아가요. 랭킹은 지우지 않아요.</p>
+  setHTML(el, `<div class="admwho"><span class="mut"><i class="ph ph-user-circle"></i> ${h.esc(A.email || '')}</span><button type="button" class="btn sm ghost" data-act="adminlogout"><i class="ph ph-sign-out"></i> 로그아웃</button></div>
+  <p class="mut admnote"><i class="ph ph-warning-circle"></i> 지운 방과 채팅은 되돌릴 수 없어요. 방 안에 있던 사람은 로비로 돌아가요. 랭킹은 지우지 않아요.</p>
   <div class="admgrid">
     <section class="sidecard admcard"><h2 class="sec"><i class="ph ph-door-open"></i> 열린 방 <small>${ld ? '…' : live.length + '개'}</small></h2>
       ${ld ? '<p class="mut">불러오는 중…</p>' : live.length ? `<ul class="admlist">${live.map(r => `<li><b class="code">${h.esc(r.code || r.id)}</b><span>${h.esc(gn(r.game))}</span><span class="mut">${h.esc(r.hostName || '')}</span><span class="mut sm">${r.createdAt ? new Date(r.createdAt).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''}</span></li>`).join('')}</ul>` : '<p class="mut">열린 방이 없어요.</p>'}
@@ -404,27 +463,18 @@ function adminArm(k) {
   if (S.adm.arm === k) { S.adm.arm = ''; clearTimeout(S.adm.armT); return true; }
   S.adm.arm = k; clearTimeout(S.adm.armT); S.adm.armT = setTimeout(() => { S.adm.arm = ''; renderAdmin(); }, 5000); renderAdmin(); return false;
 }
-async function wipeColl(path) {
-  for (let k = 0; k < 20; k++) {
-    const q = await S.db.collection(path).limit(200).get(); if (!q.docs.length) return;
-    for (const d of q.docs) await S.db.collection(path).doc(d.id).delete().catch(() => {});
-  }
+async function adminWipe(what, done) {
+  const A = S.adm, sb = admClient();
+  if (A.auth !== 'ok' || !sb || A.busy) return;
+  if (!adminArm(what)) return;
+  A.busy = what; renderAdmin();
+  const r = await sb.rpc('bis_admin_wipe', { what }).catch(e => ({ error: e }));
+  A.busy = '';
+  if (r.error) { console.error(r.error); toast(/not admin|42501/.test(String(r.error.message || r.error.code)) ? '관리자 권한이 없어요.' : '지우지 못했어요. 잠시 뒤 다시 해 주세요.'); renderAdmin(); return; }
+  toast(done); adminLoad();
 }
-async function adminRooms() {
-  const rs = S.adm.rooms || []; if (!rs.length || S.adm.busy) return;
-  if (!adminArm('rooms')) return;
-  S.adm.busy = 'rooms'; renderAdmin();
-  for (const r of rs) await deleteRoom(r.id);
-  S.adm.busy = ''; toast(`방 ${rs.length}개를 없앴어요.`); adminLoad();
-}
-async function adminChat() {
-  if (S.adm.busy) return;
-  if (!adminArm('chat')) return;
-  S.adm.busy = 'chat'; renderAdmin();
-  try { await wipeColl('lobby/main/chat'); for (const r of (S.adm.rooms || [])) await wipeColl(`rooms/${r.id}/chat`); toast('채팅을 모두 지웠어요.'); }
-  catch (e) { toast('일부 채팅을 지우지 못했어요.'); }
-  S.adm.busy = ''; adminLoad();
-}
+const adminRooms = () => adminWipe('rooms', '열린 방을 모두 없앴어요.');
+const adminChat = () => adminWipe('chat', '채팅을 모두 지웠어요.');
 async function pruneRooms() {
   if (S.pruneAt && Date.now() - S.pruneAt < 10 * 60e3) return;
   S.pruneAt = Date.now();
@@ -571,7 +621,7 @@ function shell() {
   const app = $('#app');
   if (S.view === 'lobby') {
     app.innerHTML = `
-<header class="top hero-top"><a class="admbtn" href="#admin"><i class="ph ph-gear-six"></i> 관리자</a><div class="wrap heroin">
+<header class="top hero-top">${S.web && LS.get(ADM_FLAG, false) ? '<a class="admbtn" href="#admin"><i class="ph ph-gear-six"></i> 관리자</a>' : ''}<div class="wrap heroin">
   <div class="brand">
     <span class="kicker"><i class="ph-fill ph-sparkle"></i> 팀 두뇌 게임 라운지</span>
     <h1>BI's PLAN</h1>
@@ -690,7 +740,11 @@ function renderRoom() {
     <div class="row"><span class="codechip"><i class="ph ph-key"></i> <b>${h.esc(R.code)}</b></span>
     <button class="btn sm ghost" data-act="copycode"><i class="ph ph-copy"></i> 코드 복사</button><button class="btn sm ghost" data-act="leave"><i class="ph ph-sign-out"></i> 나가기</button></div>`);
   let stage = '';
-  if (!G) stage = `<p class="empty">이 게임을 불러올 수 없어요.</p>`;
+  if (!G) {
+    /* 없어진 게임(예: 틀린그림찾기)으로 열려 있던 방은 방장이 첫 번째 게임 대기실로 돌린다 */
+    if (c.isHost && BIS.list.length) h.hostMut(r => { if (!BIS.games[r.game]) { r.game = BIS.list[0]; r.phase = 'lobby'; r.st = null; r.gid = ''; } });
+    stage = `<p class="empty">이 게임은 더 이상 제공하지 않아요. 방장이 다른 게임을 고르면 이어서 할 수 있어요.</p>`;
+  }
   else if (R.phase === 'lobby') stage = waitHTML(c);
   else if (R.phase === 'play') { try { stage = G.view(c); } catch (e) { console.error(e); stage = `<p class="empty">화면을 그리는 중 오류가 났어요.</p>`; } }
   else stage = endHTML(c);
@@ -850,6 +904,7 @@ const ACT = {
   adminload: () => adminLoad(),
   adminrooms: () => adminRooms(),
   adminchat: () => adminChat(),
+  adminlogout: () => adminLogout(),
   start: () => startGame(),
   tolobby: () => h.hostMut(r => { r.phase = 'lobby'; r.st = null; r.gid = ''; }),
   abort: () => h.hostMut(r => { r.phase = 'lobby'; r.st = null; r.gid = ''; }),
@@ -859,6 +914,7 @@ const ACT = {
   copycode: () => { const code = S.room && S.room.code; try { navigator.clipboard.writeText(code).then(() => toast(`방 코드 ${code} 를 복사했어요.`), () => toast(`방 코드: ${code}`)); } catch (e) { toast(`방 코드: ${code}`); } }
 };
 const FORM = {
+  adminlogin: el => adminLogin(el),
   join: () => { const v = ($('#jcode') || {}).value; enterRoom(v); },
   chat: () => { const i = $('#chat-in'); if (!i) return; const v = i.value; i.value = ''; sendChat(v); }
 };
@@ -995,7 +1051,8 @@ BIS.boot = async () => {
     try {
       if (!window.supabase) await loadScript('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js');
       let base = String(CFG.supabaseUrl).trim(); try { base = new URL(base).origin; } catch (e) {}
-      S.db = supaDB(window.supabase.createClient(base, String(CFG.supabaseAnonKey).trim(), { auth: { persistSession: false } }));
+      S.sbBase = base; S.sbKey = String(CFG.supabaseAnonKey).trim();
+      S.db = supaDB(window.supabase.createClient(base, S.sbKey, { auth: { persistSession: false, storageKey: 'bis-anon' } }));
       S.web = true;
       S.pid = LS.get('bisplan-pid', '') || ('p' + Math.random().toString(36).slice(2, 12));
       LS.set('bisplan-pid', S.pid);

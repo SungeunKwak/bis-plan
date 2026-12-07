@@ -36,7 +36,6 @@ jobs:
           cp index.html core.js avatars.js icon.svg manifest.webmanifest _site/
           cp -R icons _site/icons
           cp games/*.js _site/games/
-          cp -R games/spot-img _site/games/spot-img
           jq -n --arg u "$SUPABASE_URL" --arg k "$SUPABASE_ANON_KEY" \
             '"window.BIS_CONFIG = " + ({supabaseUrl: $u, supabaseAnonKey: $k} | tojson) + ";"' -r > _site/config.js
           sed -i 's|<script src="avatars.js"></script>|<script src="config.js"></script>\n<script src="avatars.js"></script>|' _site/index.html
