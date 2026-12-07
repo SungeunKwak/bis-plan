@@ -510,7 +510,7 @@ function shell() {
     <h1>BI's PLAN</h1>
     <form class="row joinf" data-form="join">
       <div class="fld avfld"><span><i class="ph ph-smiley"></i> 아바타</span><button type="button" class="avpick" data-act="avpick" aria-haspopup="dialog" aria-expanded="false" title="아바타 고르기"><span id="avnow">${h.avPic(S.av, 48)}</span><i class="ph-bold ph-pencil-simple"></i></button></div>
-      <label class="fld"><span><i class="ph ph-user"></i> 닉네임</span><input id="nm" maxlength="12" autocomplete="off" placeholder="예: 곽대리" value="${h.esc(S.name)}"></label>
+      <label class="fld"><span><i class="ph ph-user"></i> 닉네임</span><input id="nm" maxlength="12" autocomplete="off" placeholder="예: 찮다라" value="${h.esc(S.name)}"></label>
       <label class="fld"><span><i class="ph ph-key"></i> 방 코드</span><input id="jcode" maxlength="4" autocomplete="off" placeholder="ABCD" class="codein"></label>
       <button class="btn yel"><i class="ph-bold ph-sign-in"></i> 입장</button>
     </form>
@@ -896,7 +896,8 @@ BIS.boot = async () => {
     $('#app').innerHTML = `<p class="boot">BI's PLAN에 연결하는 중…</p>`;
     try {
       if (!window.supabase) await loadScript('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js');
-      S.db = supaDB(window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey, { auth: { persistSession: false } }));
+      let base = String(CFG.supabaseUrl).trim(); try { base = new URL(base).origin; } catch (e) {}
+      S.db = supaDB(window.supabase.createClient(base, String(CFG.supabaseAnonKey).trim(), { auth: { persistSession: false } }));
       S.web = true;
       S.pid = LS.get('bisplan-pid', '') || ('p' + Math.random().toString(36).slice(2, 12));
       LS.set('bisplan-pid', S.pid);
