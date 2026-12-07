@@ -36,7 +36,7 @@
 2. **Authentication → Users → Add user**에서 관리자 계정을 만듭니다 (Auto Confirm 켜기, 비밀번호는 직접 입력).
 3. SQL Editor에서 `insert into public.bis_admins (user_id) select id from auth.users where email = '관리자 이메일';` 실행.
 4. (권장) **Authentication → Sign In / Providers**에서 *Allow new users to sign up*을 끕니다.
-5. `사이트주소/#admin`에서 로그인하면, 그 브라우저에서만 로비 오른쪽 위에 **관리자** 버튼이 보입니다. 다른 계정은 로그인해도 관리자가 아니라고 나오고, 지우기는 DB가 관리자인지 다시 확인한 뒤에만 실행됩니다.
+5. 로비 오른쪽 위 **관리자** 버튼은 누구에게나 보이지만, 누르면 로그인 화면이 나오고 등록된 관리자 계정만 들어갈 수 있습니다. 다른 계정은 관리자가 아니라고 나오고, 지우기는 DB가 관리자인지 다시 확인한 뒤에만 실행됩니다.
 - Supabase 무료 플랜은 일주일 동안 접속이 없으면 프로젝트가 일시 중지될 수 있습니다. 대시보드에서 다시 켜면 됩니다.
 
 ## 파일

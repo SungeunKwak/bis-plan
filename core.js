@@ -621,7 +621,7 @@ function shell() {
   const app = $('#app');
   if (S.view === 'lobby') {
     app.innerHTML = `
-<header class="top hero-top">${S.web && LS.get(ADM_FLAG, false) ? '<a class="admbtn" href="#admin"><i class="ph ph-gear-six"></i> 관리자</a>' : ''}<div class="wrap heroin">
+<header class="top hero-top"><a class="admbtn" href="#admin"><i class="ph ph-gear-six"></i> 관리자</a><div class="wrap heroin">
   <div class="brand">
     <span class="kicker"><i class="ph-fill ph-sparkle"></i> 팀 두뇌 게임 라운지</span>
     <h1>BI's PLAN</h1>
