@@ -40,6 +40,9 @@ jobs:
             '"window.BIS_CONFIG = " + ({supabaseUrl: $u, supabaseAnonKey: $k} | tojson) + ";"' -r > _site/config.js
           sed -i 's|<script src="avatars.js"></script>|<script src="config.js"></script>\n<script src="avatars.js"></script>|' _site/index.html
           grep -q 'src="config.js"' _site/index.html
+          V="${GITHUB_SHA::7}"
+          sed -i -E "s#(src|href)=\"((config|core|avatars)\.js|games/[a-z]+\.js|manifest\.webmanifest)\"#\1=\"\2?v=$V\"#g" _site/index.html
+          grep -q "core.js?v=$V" _site/index.html
           touch _site/.nojekyll
 
       - uses: actions/configure-pages@v5
