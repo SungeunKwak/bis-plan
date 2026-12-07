@@ -9,12 +9,14 @@ const rdots = (r, R) => `<span class="pill spot-rd" aria-label="라운드 ${r} /
 const who = (c, p, s) => `<span class="spot-who">${av(p, s)}<span>${h.esc(c.nm(p))}</span></span>`;
 
 const W = 400, HH = 280, RT = 7000, ROUNDS = 4;
-/* 난이도별: 차이 수, 제한 시간, 허용 실수, 장면 밀도(물건 수), 디테일 크기 가중치[작음,중간,큼], 최소 판정 반경 */
+/* 난이도별: 원본 보는 시간, 차이 수, 찾는 시간, 허용 실수, 장면 밀도(물건 수), 디테일 크기 가중치[작음,중간,큼], 최소 판정 반경
+   원본을 잠깐 보여 준 뒤 감추고, 바뀐 그림만 보며 기억으로 찾는다. */
 const CFG = [
-  { nd: 6, qt: 90000, miss: 4, dens: 0, szw: [0.25, 0.5, 0.25], hr: 19 },
-  { nd: 8, qt: 100000, miss: 4, dens: 1, szw: [0.5, 0.4, 0.1], hr: 17 },
-  { nd: 10, qt: 110000, miss: 3, dens: 2, szw: [0.8, 0.2, 0], hr: 15 }
+  { mt: 12000, nd: 5, qt: 60000, miss: 5, dens: 0, szw: [0.2, 0.5, 0.3], hr: 20 },
+  { mt: 10000, nd: 6, qt: 70000, miss: 4, dens: 1, szw: [0.45, 0.45, 0.1], hr: 18 },
+  { mt: 8000, nd: 8, qt: 80000, miss: 3, dens: 2, szw: [0.75, 0.25, 0], hr: 16 }
 ];
+const MT = st => (st.cf && st.cf.mt) || 10000;
 const tmr = (ts, tot) => h.timer ? h.timer(ts, tot) : `<span class="pill">${h.until(ts)}초</span>`;
 const KICON = { color: 'palette', shape: 'shapes', miss: 'eye-slash', size: 'arrows-in', add: 'plus-circle', count: 'list-numbers', pos: 'arrows-clockwise', text: 'text-aa' };
 const KIND = { color: '색', shape: '모양', miss: '사라짐', size: '크기', add: '생김', count: '개수', pos: '위치', text: '글자' };
@@ -1171,8 +1173,9 @@ function myState(c) {
   if (u.sr !== st.r) {
     const a = c.acts[c.me], same = a && a.r === st.r;
     u.sr = st.r; u.f = same && Array.isArray(a.f) ? a.f.slice() : []; u.m = same ? (a.m | 0) : 0;
-    u.t0 = same && a.t != null ? a.at - a.t : Date.now(); u.miss = null;
+    u.t0 = Date.now(); u.miss = null; u.qr = null;
   }
+  if (st.ph === 'q' && u.qr !== st.r) { const a = c.acts[c.me], same = a && a.r === st.r; u.qr = st.r; u.t0 = same && a.t != null ? a.at - a.t : Date.now(); }
   return u;
 }
 function cleanF(f, nd) { return Array.isArray(f) ? Array.from(new Set(f.filter(i => Number.isInteger(i) && i >= 0 && i < (nd || 5)))) : []; }
@@ -1190,6 +1193,9 @@ const ART = (() => {
 document.head.insertAdjacentHTML('beforeend', `<style>
 .g-spot .spot-pics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px}
 .g-spot .spot-pic{margin:0}
+.g-spot .spot-pics.one{grid-template-columns:1fr;max-width:680px;margin:0 auto}
+.g-spot .spot-mem{text-align:center;margin:4px 0 12px;font-weight:700;font-size:16px;display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap}
+.g-spot .spot-mem .big{font-size:22px}
 .g-spot .spot-pic figcaption{font-weight:700;font-size:14px;margin-bottom:6px;color:var(--mut);text-align:center}
 .g-spot .spot-pic.go figcaption{color:var(--ink)}
 .g-spot .spot-frame{padding:4px;background:#fff;border:6px solid #2f2a26;border-radius:6px;box-shadow:0 0 0 1px #000,var(--sh1);position:relative}
@@ -1241,20 +1247,20 @@ document.head.insertAdjacentHTML('beforeend', `<style>
 
 BIS.reg('spot', {
   name: '틀린그림찾기', cat: 'puzzle', tag: '관찰력 스피드', min: 1, time: '약 7분', noChat: true,
-  blurb: '만화 같은 두 장면에서 달라진 작은 곳을 누구보다 빨리 찾아라.',
-  diffs: CFG.map(x => `${x.nd}곳·${x.qt / 1000}초·실수 ${x.miss}`),
+  blurb: '원본을 잠깐 외운 뒤, 바뀐 그림만 보고 달라진 곳을 찾아라.',
+  diffs: CFG.map(x => `원본 ${x.mt / 1000}초·${x.nd}곳·${x.qt / 1000}초·실수 ${x.miss}`),
   icon: `<svg viewBox="0 0 64 64"><rect x="4" y="14" width="26" height="36" rx="4" fill="#cfe9f7" stroke="#3a3a40" stroke-width="2"/><rect x="34" y="14" width="26" height="36" rx="4" fill="#cfe9f7" stroke="#3a3a40" stroke-width="2"/><path d="M9 38L17 30L25 38V48H9Z" fill="#f4d6a0" stroke="#3a3a40" stroke-width="1.6"/><path d="M39 38L47 30L55 38V48H39Z" fill="#f4d6a0" stroke="#3a3a40" stroke-width="1.6"/><rect x="14" y="40" width="5" height="5" fill="#1d4ed8"/><rect x="44" y="40" width="5" height="5" fill="#e63946"/><circle cx="46.5" cy="42.5" r="7" fill="none" stroke="#000" stroke-width="2.5"/></svg>`,
   art: ART,
   rules: [
-    '같은 장면을 그린 두 그림이 나와요. 거리·거실·교실·농장·캠핑장·바닷속·놀이공원 등 11가지 장면 중 하나예요.',
-    '창문 하나, 시계 바늘, 단추 개수, 꽃 색, 간판 글자처럼 작은 곳이 달라져요.',
-    '달라진 곳을 두 그림 중 아무 쪽에서나 누르세요. 찾을 때마다 1점이에요.',
+    '먼저 원본 그림이 10초 안팎으로 나와요. 거리·거실·교실·농장·캠핑장·바닷속·놀이공원 등 11가지 장면 중 하나예요. 잘 외워 두세요!',
+    '원본이 사라지면 바뀐 그림만 남아요. 창문 하나, 시계 바늘, 단추 개수, 꽃 색, 간판 글자처럼 작은 곳이 달라져 있어요.',
+    '기억을 떠올려 바뀐 그림에서 달라진 곳을 누르세요. 찾을 때마다 1점이에요. 라운드가 끝나면 원본과 정답을 함께 보여 줘요.',
     '틀린 곳을 정해진 횟수만큼 누르면 그 라운드는 더 누를 수 없어요. 다 먼저 찾은 사람은 보너스 2점!',
-    `난이도가 높을수록 물건이 많아지고 차이는 더 작고 많아져요. 모두 ${ROUNDS}라운드예요.`
+    `난이도가 높을수록 원본을 보는 시간이 짧아지고, 물건이 많아지며 차이는 더 작고 많아져요. 모두 ${ROUNDS}라운드예요.`
   ],
   init(order, now, R) {
     const cf = h.clone(h.byDiff(R, CFG)), tq = h.shuffle(THEMES.map((_, i) => i)), rd = newRound(cf, tq[0]);
-    return { r: 1, R: ROUNDS, cf, tq, ph: 'q', start: now, end: now + cf.qt, th: rd.th, sd: rd.sd, dn: rd.dens != null ? rd.dens : cf.dens, D: rd.D, got: {}, full: {}, res: null, hist: [] };
+    return { r: 1, R: ROUNDS, cf, tq, ph: 'mem', start: now, end: now + MT({ cf }), th: rd.th, sd: rd.sd, dn: rd.dens != null ? rd.dens : cf.dens, D: rd.D, got: {}, full: {}, res: null, hist: [] };
   },
   timer(st) { return st ? st.end : null; },
   pending(c) {
@@ -1264,6 +1270,10 @@ BIS.reg('spot', {
   resolve(R, acts, present, now) {
     const st = R.st, live = R.order.filter(p => present.has(p)), ND = st.cf.nd;
     let ch = false;
+    if (st.ph === 'mem') {
+      if (now < st.end) return false;
+      st.ph = 'q'; st.start = now; st.end = now + st.cf.qt; return true;
+    }
     if (st.ph === 'q') {
       for (const p of R.order) {
         const a = acts[p]; if (!a || a.r !== st.r) continue;
@@ -1287,7 +1297,7 @@ BIS.reg('spot', {
     if (st.ph === 'res' && now >= st.end) {
       if (st.r >= st.R) { R.phase = 'end'; return true; }
       const tq = st.tq || [0, 1, 2, 3, 4], rd = newRound(st.cf, tq[st.r % tq.length]);
-      Object.assign(st, { r: st.r + 1, ph: 'q', start: now, end: now + st.cf.qt, th: rd.th, sd: rd.sd, dn: rd.dens != null ? rd.dens : st.cf.dens, D: rd.D, got: {}, full: {}, res: null });
+      Object.assign(st, { r: st.r + 1, ph: 'mem', start: now, end: now + MT(st), th: rd.th, sd: rd.sd, dn: rd.dens != null ? rd.dens : st.cf.dens, D: rd.D, got: {}, full: {}, res: null });
       return true;
     }
     return false;
@@ -1296,15 +1306,23 @@ BIS.reg('spot', {
     const st = c.st, u = myState(c), q = st.ph === 'q', ND = st.cf.nd, MAXMISS = st.cf.miss, TH = THEMES[st.th % THEMES.length];
     const locked = u.m >= MAXMISS, done = u.f.length >= ND, canClick = q && c.inGame && !locked && !done;
     const P = pics(st);
-    let out = `<div class="phase"><h2>${ic('magnifying-glass', true)} 틀린그림찾기</h2><div class="spot-top">${rdots(st.r, st.R)}<span class="pill">${ic(TH.ic)} ${TH.nm}</span>${tmr(st.end, q ? st.cf.qt : RT)}</div></div>`;
+    const mem = st.ph === 'mem';
+    let out = `<div class="phase"><h2>${ic('magnifying-glass', true)} 틀린그림찾기</h2><div class="spot-top">${rdots(st.r, st.R)}<span class="pill">${ic(TH.ic)} ${TH.nm}</span>${tmr(st.end, mem ? MT(st) : q ? st.cf.qt : RT)}</div></div>`;
+    if (mem) {
+      return out + `<p class="spot-mem">${ic('eye', true)} <span class="big">원본을 기억하세요</span><span class="mut">${MT(st) / 1000}초 뒤 사라지고 바뀐 그림만 남아요 · 달라진 곳 ${ND}군데</span></p>
+        <div class="spot-pics one"><figure class="spot-pic go"><figcaption>${ic('image')} 원본</figcaption><div class="spot-frame">${sceneSVG(P[0], '', false, '', '원본 그림')}</div></figure></div>
+        <div class="spot-pcs">${c.order.map(p => `<div class="spot-pc">${who(c, p, 24)}</div>`).join('')}</div>`;
+    }
     let marks = '';
     if (q) { for (const i of u.f) { const d = st.D[i]; if (d) marks += ring(d, 'ok'); } }
     else { const mf = (st.res.f[c.me] || []); st.D.forEach((d, i) => { marks += ring(d, mf.includes(i) ? 'ok' : 'no'); }); }
     const missX = q && u.miss ? `<g class="spot-x" stroke="#c2261d" stroke-width="3.5" stroke-linecap="round"><line x1="${u.miss.x - 7}" y1="${u.miss.y - 7}" x2="${u.miss.x + 7}" y2="${u.miss.y + 7}"/><line x1="${u.miss.x + 7}" y1="${u.miss.y - 7}" x2="${u.miss.x - 7}" y2="${u.miss.y + 7}"/></g>` : '';
-    if (canClick) out += `<p class="spot-hint">${ic('hand-tap', true)} 두 그림 중 아무 쪽이나 달라진 곳을 누르세요</p>`;
-    out += `<div class="spot-pics">
-      <figure class="spot-pic${canClick ? ' go' : ''}"><figcaption>${ic('image')} 원본</figcaption><div class="spot-frame">${sceneSVG(P[0], marks, canClick, missX, '원본 그림')}</div></figure>
-      <figure class="spot-pic${canClick ? ' go' : ''}"><figcaption>${ic('image-square')} 바뀐 그림</figcaption><div class="spot-frame">${sceneSVG(P[1], marks, canClick, missX, '바뀐 그림')}</div></figure></div>`;
+    if (canClick) out += `<p class="spot-hint">${ic('hand-tap', true)} 원본을 떠올리며 달라진 곳을 누르세요</p>`;
+    out += q ? `<div class="spot-pics one">
+      <figure class="spot-pic${canClick ? ' go' : ''}"><figcaption>${ic('image-square')} 바뀐 그림</figcaption><div class="spot-frame">${sceneSVG(P[1], marks, canClick, missX, '바뀐 그림')}</div></figure></div>`
+      : `<div class="spot-pics">
+      <figure class="spot-pic"><figcaption>${ic('image')} 원본</figcaption><div class="spot-frame">${sceneSVG(P[0], marks, false, '', '원본 그림')}</div></figure>
+      <figure class="spot-pic"><figcaption>${ic('image-square')} 바뀐 그림</figcaption><div class="spot-frame">${sceneSVG(P[1], marks, false, '', '바뀐 그림')}</div></figure></div>`;
     if (q) {
       if (!c.inGame) out += `<p class="banner info">${ic('eye')} 관전 중</p>`;
       else {
