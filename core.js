@@ -468,9 +468,11 @@ async function adminWipe(what, done) {
   if (A.auth !== 'ok' || !sb || A.busy) return;
   if (!adminArm(what)) return;
   A.busy = what; renderAdmin();
-  const r = await sb.rpc('bis_admin_wipe', { what }).catch(e => ({ error: e }));
+  /* supabase-js의 rpc()는 then만 있고 catch가 없다: await + try로 받는다 */
+  let r;
+  try { r = await sb.rpc('bis_admin_wipe', { what }); } catch (e) { r = { error: e }; }
   A.busy = '';
-  if (r.error) { console.error(r.error); toast(/not admin|42501/.test(String(r.error.message || r.error.code)) ? '관리자 권한이 없어요.' : '지우지 못했어요. 잠시 뒤 다시 해 주세요.'); renderAdmin(); return; }
+  if (!r || r.error) { r = r || { error: {} }; console.error(r.error); toast(/not admin|42501/.test(String(r.error.message || r.error.code)) ? '관리자 권한이 없어요.' : '지우지 못했어요. 잠시 뒤 다시 해 주세요.'); renderAdmin(); return; }
   toast(done); adminLoad();
 }
 const adminRooms = () => adminWipe('rooms', '열린 방을 모두 없앴어요.');
