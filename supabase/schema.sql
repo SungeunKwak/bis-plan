@@ -26,13 +26,10 @@ do $$ begin
   alter publication supabase_realtime add table public.bis_docs;
 exception when duplicate_object then null; end $$;
 
--- 오늘 밤 12시(한국 시간) 이전의 방·채팅 정리 (랭킹 boards/는 남김)
+-- 하루 지난 방·채팅 정리 (랭킹 boards/는 남김)
 create or replace function public.bis_cleanup() returns void language sql security definer set search_path = public as $$
-  delete from public.bis_docs
-  where updated_at < (date_trunc('day', now() at time zone 'Asia/Seoul') at time zone 'Asia/Seoul')
-    and path not like 'boards/%';
+  delete from public.bis_docs where updated_at < now() - interval '1 day' and path not like 'boards/%';
 $$;
 
--- (선택) 매일 밤 12시 자동 정리: Database → Extensions에서 pg_cron을 켠 뒤 아래 주석을 풀고 실행
--- 앱도 자정이 지나면 방·채팅을 스스로 지우지만, 아무도 접속하지 않은 날의 데이터까지 지우려면 켜 두세요.
--- select cron.schedule('bis-cleanup', '1 15 * * *', $$select public.bis_cleanup()$$);  -- 15:01 UTC = 00:01 KST
+-- (선택) 매일 새벽 4시 자동 정리: Database → Extensions에서 pg_cron을 켠 뒤 아래 주석을 풀고 실행
+-- select cron.schedule('bis-cleanup', '0 19 * * *', $$select public.bis_cleanup()$$);  -- 19:00 UTC = 04:00 KST

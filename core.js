@@ -342,7 +342,7 @@ function subChat(path) {
   if (S.chatPath === path) return;
   unsub('chat'); S.chatPath = path; S.chat = []; renderChat();
   S.un.chat = S.db.collection(path).orderBy('at', 'desc').limit(60).onSnapshot(s => {
-    const all = s.docs.map(d => d.data()).reverse(); S.chat = chatToday(all); if (all.length > S.chat.length && Math.random() < .5) pruneChat(path); S.chat.forEach(m => { if (m.av && m.by) S.avCache[m.by] = m.av; }); renderChat();
+    S.chat = s.docs.map(d => d.data()).reverse(); S.chat.forEach(m => { if (m.av && m.by) S.avCache[m.by] = m.av; }); renderChat();
   }, () => {});
 }
 function chatBlocked() {
@@ -358,20 +358,8 @@ async function sendChat(text) {
     await S.db.collection(S.chatPath).add({ by: S.pid, name: S.name || '누군가', av: S.av || '', text, at: Date.now() });
   } catch (e) { toast('메시지를 보내지 못했어요.'); }
 }
-/* 매일 밤 12시(한국 시간)에 방·채팅을 모두 리셋 */
-const KST = 9 * 3600e3, DAY = 86400e3;
-const dayStart = (t = Date.now()) => Math.floor((t + KST) / DAY) * DAY - KST;
-const roomExpired = r => !r || !r.createdAt || r.createdAt < dayStart();
-const chatToday = a => (a || []).filter(m => (m.at || 0) >= dayStart());
-function midnightWatch() {
-  const d = dayStart(); if (S.day === d) return;
-  const first = !S.day; S.day = d; if (first) return;
-  S.pruneAt = 0; S.chat = chatToday(S.chat);
-  if (S.view === 'room' && S.room && roomExpired(S.room)) { toast('밤 12시가 지나 방이 리셋됐어요.'); if (S.room.hostId === S.pid) deleteRoom(S.code); goLobby(); return; }
-  if (S.chatPath) pruneChat(S.chatPath);
-  pruneRooms(); renderChat(); if (S.view === 'lobby') renderLobby();
-}
-setInterval(() => { try { midnightWatch(); } catch (e) {} }, 20e3);
+/* 방·채팅은 자동으로 지우지 않는다. 정리는 관리자 페이지에서 한다. */
+const roomExpired = r => !r;
 async function deleteRoom(code) {
   try {
     for (const sub of ['players', 'chat']) {
@@ -381,6 +369,62 @@ async function deleteRoom(code) {
     await S.db.doc('rooms/' + code).delete();
   } catch (e) {}
 }
+/* ---------- 관리자: 열린 방·채팅 한 번에 지우기 ---------- */
+async function goAdmin() {
+  if (S.view === 'room') { unsub('room'); unsub('players'); unsub('board'); clearTimeout(S.hostTimer); S.code = null; S.room = null; S.players = []; }
+  S.view = 'admin'; S.adm = S.adm || { rooms: null, chat: null, busy: '' };
+  if (location.hash !== '#admin') location.hash = 'admin';
+  shell(); renderAdmin(); adminLoad();
+}
+async function adminLoad() {
+  try {
+    const rs = await S.db.collection('rooms').limit(300).get(), cs = await S.db.collection('lobby/main/chat').limit(1000).get();
+    S.adm.rooms = rs.docs.map(d => Object.assign({ id: d.id }, d.data())); S.adm.chat = cs.docs.length;
+  } catch (e) { toast('목록을 불러오지 못했어요.'); }
+  renderAdmin();
+}
+function renderAdmin() {
+  const el = $('#adm'); if (!el || S.view !== 'admin') return;
+  const A = S.adm, rooms = A.rooms, busy = A.busy, ld = rooms == null;
+  const live = ld ? [] : rooms.filter(r => r.phase !== 'closed');
+  const gn = g => (BIS.games[g] && BIS.games[g].name) || g || '-';
+  setHTML(el, `<p class="mut admnote"><i class="ph ph-warning-circle"></i> 지운 방과 채팅은 되돌릴 수 없어요. 방 안에 있던 사람은 로비로 돌아가요. 랭킹은 지우지 않아요.</p>
+  <div class="admgrid">
+    <section class="sidecard admcard"><h2 class="sec"><i class="ph ph-door-open"></i> 열린 방 <small>${ld ? '…' : live.length + '개'}</small></h2>
+      ${ld ? '<p class="mut">불러오는 중…</p>' : live.length ? `<ul class="admlist">${live.map(r => `<li><b class="code">${h.esc(r.code || r.id)}</b><span>${h.esc(gn(r.game))}</span><span class="mut">${h.esc(r.hostName || '')}</span><span class="mut sm">${r.createdAt ? new Date(r.createdAt).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''}</span></li>`).join('')}</ul>` : '<p class="mut">열린 방이 없어요.</p>'}
+      <button type="button" class="btn admdanger" data-act="adminrooms" ${busy || ld || !rooms.length ? 'disabled' : ''}><i class="ph-bold ph-trash"></i> ${busy === 'rooms' ? '지우는 중…' : A.arm === 'rooms' ? `정말 ${live.length}개를 없앨까요? 한 번 더 누르세요` : '열린 방 모두 없애기'}</button></section>
+    <section class="sidecard admcard"><h2 class="sec"><i class="ph ph-chats-circle"></i> 채팅 <small>${A.chat == null ? '…' : '로비 ' + A.chat + '개'}</small></h2>
+      <p class="mut">로비 채팅과 모든 방 안의 채팅을 지워요.</p>
+      <button type="button" class="btn admdanger" data-act="adminchat" ${busy || ld ? 'disabled' : ''}><i class="ph-bold ph-trash"></i> ${busy === 'chat' ? '지우는 중…' : A.arm === 'chat' ? '정말 지울까요? 한 번 더 누르세요' : '채팅 모두 지우기'}</button></section>
+  </div>
+  <button type="button" class="btn sm ghost" data-act="adminload" ${busy ? 'disabled' : ''}><i class="ph ph-arrows-clockwise"></i> 새로고침</button>`);
+}
+/* 실수 방지: 첫 번째 누름은 확인 상태로만 바꾸고, 5초 안에 한 번 더 눌러야 실행 */
+function adminArm(k) {
+  if (S.adm.arm === k) { S.adm.arm = ''; clearTimeout(S.adm.armT); return true; }
+  S.adm.arm = k; clearTimeout(S.adm.armT); S.adm.armT = setTimeout(() => { S.adm.arm = ''; renderAdmin(); }, 5000); renderAdmin(); return false;
+}
+async function wipeColl(path) {
+  for (let k = 0; k < 20; k++) {
+    const q = await S.db.collection(path).limit(200).get(); if (!q.docs.length) return;
+    for (const d of q.docs) await S.db.collection(path).doc(d.id).delete().catch(() => {});
+  }
+}
+async function adminRooms() {
+  const rs = S.adm.rooms || []; if (!rs.length || S.adm.busy) return;
+  if (!adminArm('rooms')) return;
+  S.adm.busy = 'rooms'; renderAdmin();
+  for (const r of rs) await deleteRoom(r.id);
+  S.adm.busy = ''; toast(`방 ${rs.length}개를 없앴어요.`); adminLoad();
+}
+async function adminChat() {
+  if (S.adm.busy) return;
+  if (!adminArm('chat')) return;
+  S.adm.busy = 'chat'; renderAdmin();
+  try { await wipeColl('lobby/main/chat'); for (const r of (S.adm.rooms || [])) await wipeColl(`rooms/${r.id}/chat`); toast('채팅을 모두 지웠어요.'); }
+  catch (e) { toast('일부 채팅을 지우지 못했어요.'); }
+  S.adm.busy = ''; adminLoad();
+}
 async function pruneRooms() {
   if (S.pruneAt && Date.now() - S.pruneAt < 10 * 60e3) return;
   S.pruneAt = Date.now();
@@ -388,7 +432,7 @@ async function pruneRooms() {
 }
 async function pruneChat(path) {
   try {
-    const s = await S.db.collection(path).where('at', '<', dayStart()).limit(20).get();
+    const s = await S.db.collection(path).where('at', '<', Date.now() - 86400000).limit(20).get();
     for (const d of s.docs) await S.db.collection(path).doc(d.id).delete();
   } catch (e) {}
 }
@@ -400,7 +444,7 @@ function goLobby() {
   if (/^#room-/.test(location.hash)) location.hash = 'lobby';
   shell(); subChat('lobby/main/chat');
   if (!S.un.rooms) S.un.rooms = S.db.collection('rooms').orderBy('createdAt', 'desc').limit(30).onSnapshot(s => {
-    S.rooms = s.docs.map(d => d.data()); setTimeout(pruneRooms, 1500); S.rooms.forEach(r => { if (r.hostAv && r.hostId) S.avCache[r.hostId] = r.hostAv; }); renderLobby();
+    S.rooms = s.docs.map(d => d.data()); S.rooms.forEach(r => { if (r.hostAv && r.hostId) S.avCache[r.hostId] = r.hostAv; }); renderLobby();
   }, () => {});
   renderLobby();
 }
@@ -410,7 +454,6 @@ async function enterRoom(code) {
   if (!needName()) return;
   const s = await S.db.doc('rooms/' + code).get().catch(() => null);
   if (!s || !s.exists || s.data().phase === 'closed') { toast(`${code} 방을 찾을 수 없어요.`); return; }
-  if (roomExpired(s.data())) { toast('밤 12시가 지나 닫힌 방이에요. 새 방을 만들어 주세요.'); deleteRoom(code); return; }
   unsub('room'); unsub('players');
   S.view = 'room'; S.code = code; S.room = s.data(); S.roomSeen = true; S.players = []; S.local = null;
   location.hash = 'room-' + code;
@@ -424,7 +467,6 @@ async function enterRoom(code) {
       if (!d.metadata || !d.metadata.fromCache) { toast('방이 닫혔어요.'); goLobby(); }
       return;
     }
-    if (roomExpired(d.data())) { toast('밤 12시가 지나 방이 리셋됐어요.'); if (d.data().hostId === S.pid) deleteRoom(code); goLobby(); return; }
     S.room = d.data(); renderRoom(); hostRun();
   }, () => {});
   S.un.players = S.db.collection(`rooms/${code}/players`).onSnapshot(q => {
@@ -505,11 +547,6 @@ const HERO = `<svg class="hero" viewBox="0 0 560 320" role="img" aria-label="카
 <g transform="translate(60 60)" fill="#fff" opacity=".7"><path d="M0 -9l2.2 6.8L9 0 2.2 2.2 0 9-2.2 2.2-9 0-2.2-2.2z"/></g>
 <g transform="translate(360 58)" fill="#fff" opacity=".45"><circle r="3"/></g><g transform="translate(232 40)" fill="#ffd400" opacity=".8"><circle r="2.5"/></g>
 </svg>`;
-const STEPS = `<div class="steps">
-<div class="step"><svg viewBox="0 0 120 90" aria-hidden="true"><rect x="14" y="18" width="92" height="56" rx="12" fill="#fff"/><circle cx="40" cy="46" r="14" fill="#7c3aed"/><text x="40" y="52" text-anchor="middle" font-family="Inter,sans-serif" font-weight="700" font-size="15" fill="#fff">곽</text><rect x="60" y="38" width="34" height="6" rx="3" fill="#000"/><rect x="60" y="50" width="22" height="6" rx="3" fill="#afafaf"/></svg><b>1. 닉네임 입력</b><span>팀원이 알아볼 이름으로</span></div>
-<div class="step"><svg viewBox="0 0 120 90" aria-hidden="true"><rect x="20" y="14" width="80" height="62" rx="12" fill="#000"/><text x="60" y="54" text-anchor="middle" font-family="Inter,sans-serif" font-weight="700" font-size="22" letter-spacing="4" fill="#fff">ABCD</text><circle cx="98" cy="18" r="12" fill="#ffd400"/><path d="M93 18l4 4 7-8" stroke="#000" stroke-width="3" fill="none" stroke-linecap="round"/></svg><b>2. 방 만들고 코드 공유</b><span>4글자 코드를 메신저로</span></div>
-<div class="step"><svg viewBox="0 0 120 90" aria-hidden="true"><ellipse cx="60" cy="56" rx="44" ry="18" fill="#fff"/><circle cx="26" cy="34" r="10" fill="#e63946"/><circle cx="48" cy="24" r="10" fill="#2a9d8f"/><circle cx="72" cy="24" r="10" fill="#1d4ed8"/><circle cx="94" cy="34" r="10" fill="#f77f00"/><rect x="46" y="44" width="28" height="22" rx="4" fill="#000"/><rect x="50" y="48" width="20" height="14" rx="2" fill="#fff"/></svg><b>3. 다 같이 플레이</b><span>최대 12명, 채팅도 함께</span></div>
-</div>`;
 const EMPTY_ROOMS = `<div class="emptyart"><svg viewBox="0 0 160 100" aria-hidden="true"><ellipse cx="80" cy="88" rx="56" ry="7" fill="#000" opacity=".08"/><rect x="52" y="14" width="56" height="74" rx="6" fill="#fff" stroke="#000" stroke-width="3"/><rect x="60" y="22" width="40" height="66" rx="3" fill="#efefef"/><circle cx="92" cy="56" r="3.5" fill="#000"/><path d="M118 30l10-6M120 44h12M118 58l10 6" stroke="#afafaf" stroke-width="3" stroke-linecap="round"/></svg><p>아직 열린 방이 없어요.<br>위의 ‘새 방 만들기’로 첫 방을 열어 보세요.</p><button type="button" class="btn sm pri" data-act="create"><i class="ph-fill ph-plus-circle"></i> 새 방 만들기</button></div>`;
 
 function avPickerHTML() {
@@ -534,7 +571,7 @@ function shell() {
   const app = $('#app');
   if (S.view === 'lobby') {
     app.innerHTML = `
-<header class="top hero-top"><div class="wrap heroin">
+<header class="top hero-top"><a class="admbtn" href="#admin"><i class="ph ph-gear-six"></i> 관리자</a><div class="wrap heroin">
   <div class="brand">
     <span class="kicker"><i class="ph-fill ph-sparkle"></i> 팀 두뇌 게임 라운지</span>
     <h1>BI's PLAN</h1>
@@ -553,7 +590,6 @@ function shell() {
 ${S.mock ? `<div class="mockbar"><i class="ph ph-plugs"></i> 공유 저장소에 연결되지 않아 <b>이 브라우저의 탭끼리만</b> 함께할 수 있어요. 팀원과 하려면 claude.ai에 공유된 링크로 열어 주세요.</div>` : ''}
 <main class="wrap lob">
   <section class="lobmain">
-    ${STEPS}
     <h2 class="sec"><i class="ph ph-game-controller"></i> 게임 둘러보기 <small>방에 들어가서 이 중 무엇이든 골라 할 수 있어요</small></h2>
     <nav class="catnav">${GROUPS.map(([k, t, ic]) => `<a href="#cat-${k}"><i class="ph ${ic}"></i> ${t}</a>`).join('')}</nav>
     <div id="lob-games"></div>
@@ -572,6 +608,10 @@ ${S.mock ? `<div class="mockbar"><i class="ph ph-plugs"></i> 공유 저장소에
       if (!gs.length) return '';
       return `<div class="grphead" id="cat-${k}"><span class="grpic"><i class="ph-fill ${ic}"></i></span><div><h3 class="grp">${t} <small>${gs.length}</small></h3><p>${d}</p></div></div><div class="games">${gs.map(x => gcard(x)).join('')}</div>`;
     }).join('');
+  } else if (S.view === 'admin') {
+    app.innerHTML = `
+<header class="top slim"><div class="wrap topin admhead"><div class="brand"><p class="crumb"><i class="ph-fill ph-sparkle"></i> BI's PLAN</p><h1><i class="ph-fill ph-gear-six"></i> 관리자</h1></div><button type="button" class="btn ghost" data-act="adminclose"><i class="ph ph-arrow-left"></i> 로비로</button></div></header>
+<main class="wrap adm" id="adm"></main>`;
   } else {
     app.innerHTML = `
 <header class="top slim"><div class="wrap topin" id="r-head"></div></header>
@@ -806,6 +846,10 @@ const ACT = {
   create: el => createRoom(el.dataset.g),
   joinroom: el => enterRoom(el.dataset.code),
   leave: () => leaveRoom(),
+  adminclose: () => { location.hash = 'lobby'; goLobby(); },
+  adminload: () => adminLoad(),
+  adminrooms: () => adminRooms(),
+  adminchat: () => adminChat(),
   start: () => startGame(),
   tolobby: () => h.hostMut(r => { r.phase = 'lobby'; r.st = null; r.gid = ''; }),
   abort: () => h.hostMut(r => { r.phase = 'lobby'; r.st = null; r.gid = ''; }),
@@ -845,6 +889,8 @@ document.addEventListener('change', e => {
   if (e.target.id === 'gsel') { const g = e.target.value; h.hostMut(r => { r.game = g; }); }
 });
 window.addEventListener('hashchange', () => {
+  if (location.hash === '#admin') { if (S.db && S.view !== 'admin') goAdmin(); return; }
+  if (S.view === 'admin' && S.db) { goLobby(); }
   const m = /^#room-([A-Z]{4})$/.exec(location.hash);
   if (m && S.db && m[1] !== S.code) enterRoom(m[1]);
 });
@@ -970,6 +1016,7 @@ BIS.boot = async () => {
   }
   const m = /^#room-([A-Z]{4})$/.exec(location.hash);
   goLobby();
-  if (m) { if (S.name) enterRoom(m[1]); else { const j = $('#jcode'); if (j) j.value = m[1]; toast('닉네임을 입력하고 입장을 눌러 주세요.'); } }
+  if (location.hash === '#admin') goAdmin();
+  else if (m) { if (S.name) enterRoom(m[1]); else { const j = $('#jcode'); if (j) j.value = m[1]; toast('닉네임을 입력하고 입장을 눌러 주세요.'); } }
 };
 })();
