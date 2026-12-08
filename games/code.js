@@ -9,10 +9,11 @@ const who = (c, p, s) => `<span class="code-who">${av(p, s)}<span>${h.esc(c.nm(p
 
 const RT = 4000, ROUNDS = 6;
 /* 난이도별: 제한 시간, 조건 수 범위, 정답 조합 수 범위 */
+/* 모든 난이도에서 정답 조합은 최대 2개. 난이도가 높을수록 조건이 많아 따져 볼 것이 늘고 시간이 짧다 */
 const CFG = [
-  { qt: 180000, nr: [3, 4], sol: [2, 40] },
-  { qt: 150000, nr: [4, 5], sol: [2, 8] },
-  { qt: 150000, nr: [5, 5], sol: [1, 2] }
+  { qt: 180000, nr: [3, 4], sol: [1, 2] },
+  { qt: 165000, nr: [4, 5], sol: [1, 2] },
+  { qt: 150000, nr: [5, 6], sol: [1, 2] }
 ];
 /* 카드 id 0..25: 0~12 빨강 1~13, 13~25 검정 1~13 */
 const num = id => id % 13 + 1, isRed = id => id < 13;
@@ -86,26 +87,28 @@ function countSol(rules) { let n = 0; for (const f of allSets()) if (rules.every
 function genPuzzle(cf) {
   cf = cf || CFG[0];
   const MAXSOL = cf.sol[1], MINSOL = cf.sol[0];
-  let best = null;
-  for (let t = 0; t < 600; t++) {
-    const sol = h.shuffle(Array.from({ length: 26 }, (_, i) => i)).slice(0, 4).sort((a, b) => a - b), f = feats(sol);
-    const pool = [{ k: 'sum', v: f.sum }, { k: 'red', v: f.red }, { k: 'even', v: f.even }, { k: 'max', v: f.max },
-      { k: f.distinct ? 'distinct' : 'pair' }];
-    if (f.span >= 3) pool.push({ k: 'span', v: Math.max(2, f.span - h.rnd(3)) });
-    if (f.consec) pool.push({ k: 'consec' });
-    if (f.min >= 3) pool.push({ k: 'minge', v: f.min - h.rnd(2) });
-    if (f.sum <= 34) pool.push({ k: 'sumle', v: f.sum + h.rnd(4) });
-    const nr = cf.nr[0] + h.rnd(cf.nr[1] - cf.nr[0] + 1);
-    if (pool.length < nr) continue;
-    const rules = h.shuffle(pool).slice(0, nr);
-    if (rules.some(r => r.k === 'sum') && rules.some(r => r.k === 'sumle')) continue;
-    const cnt = countSol(rules);
-    if (cnt >= MINSOL && cnt <= MAXSOL) return { rules, sol, cnt };
-    if (cnt >= 1 && (!best || Math.abs(cnt - MAXSOL) < Math.abs(best.cnt - MAXSOL))) best = { rules, sol, cnt };
+  /* 정답 조합이 MINSOL~MAXSOL개인 문제만 낸다. 조건 수 범위 안에서 못 찾으면 조건을 하나씩 늘려 다시 찾는다 */
+  for (let extra = 0; extra < 4; extra++) {
+    for (let t = 0; t < 800; t++) {
+      const sol = h.shuffle(Array.from({ length: 26 }, (_, i) => i)).slice(0, 4).sort((a, b) => a - b), f = feats(sol);
+      const pool = [{ k: 'sum', v: f.sum }, { k: 'red', v: f.red }, { k: 'even', v: f.even }, { k: 'max', v: f.max },
+        { k: f.distinct ? 'distinct' : 'pair' }];
+      if (f.span >= 3) pool.push({ k: 'span', v: Math.max(2, f.span - h.rnd(3)) });
+      if (f.consec) pool.push({ k: 'consec' });
+      if (f.min >= 3) pool.push({ k: 'minge', v: f.min - h.rnd(2) });
+      if (f.sum <= 34) pool.push({ k: 'sumle', v: f.sum + h.rnd(4) });
+      const nr = cf.nr[0] + h.rnd(cf.nr[1] - cf.nr[0] + 1) + extra;
+      if (pool.length < nr) continue;
+      const rules = h.shuffle(pool).slice(0, nr);
+      if (rules.some(r => r.k === 'sum') && rules.some(r => r.k === 'sumle')) continue;
+      const cnt = countSol(rules);
+      if (cnt >= MINSOL && cnt <= MAXSOL) return { rules, sol, cnt };
+    }
   }
-  if (best) return best;
-  const sol = [0, 14, 5, 20], f = feats(sol); // 거의 일어나지 않는 대비책
-  return { rules: [{ k: 'sum', v: f.sum }, { k: 'red', v: f.red }, { k: 'even', v: f.even }, { k: 'max', v: f.max }], sol, cnt: countSol([{ k: 'sum', v: f.sum }, { k: 'red', v: f.red }, { k: 'even', v: f.even }, { k: 'max', v: f.max }]) };
+  /* 대비책(사실상 쓰이지 않음): 합 6을 만드는 4장은 1·1·2·2 한 가지뿐 */
+  const sol = [0, 1, 13, 14], f = feats(sol);
+  const rules = [{ k: 'sum', v: f.sum }, { k: 'red', v: f.red }, { k: 'pair' }, { k: 'max', v: f.max }];
+  return { rules, sol, cnt: countSol(rules) };
 }
 function newRound(st, now) { const p = genPuzzle(st.cf); Object.assign(st, { ph: 'q', end: now + st.cf.qt, rules: p.rules, sol: p.sol, cnt: p.cnt, lock: {}, seen: {}, res: null }); }
 function endRound(st, now, w, set, why) {
@@ -189,12 +192,12 @@ BIS.reg('code', {
   art: ART,
   rules: [
     '카드는 1~13 숫자가 빨강과 검정으로 한 벌씩, 모두 26장이에요.',
-    '라운드마다 조건이 3~5개 나와요. 조건을 모두 만족하는 카드 4장을 골라 내세요. 난이도가 높을수록 조건이 많고 정답 조합이 적어요.',
+    '라운드마다 조건이 3~6개 나와요. 조건을 모두 만족하는 카드 4장을 골라 내세요. 정답 조합은 많아야 2가지뿐이고, 난이도가 높을수록 조건이 많고 시간이 짧아요.',
     '가장 먼저 맞는 4장을 낸 사람이 1점을 얻고 라운드가 끝나요.',
     '조건에 맞지 않는 카드를 내면 그 라운드에는 더 낼 수 없어요. 어떤 조건이 틀렸는지 알려 줘요.',
     `라운드마다 제한 시간이 있고 모두 ${ROUNDS}라운드예요. 진행자는 라운드를 넘길 수 있어요.`
   ],
-  diffs: ['조건 3~4개 · 3분', '조건 4~5개 · 2분 30초', '조건 5개·답 1~2개·2분반'],
+  diffs: ['조건 3~4개 · 답 1~2개 · 3분', '조건 4~5개 · 답 1~2개 · 2분 45초', '조건 5~6개 · 답 1~2개 · 2분 30초'],
   init(order, now, R) { const st = { r: 1, R: ROUNDS, cf: h.clone(h.byDiff(R, CFG)), hist: [] }; newRound(st, now); return st; },
   timer(st) { return st ? st.end : null; },
   pending(c) { const st = c.st; if (st.ph !== 'q') return []; return c.order.filter(p => c.present.has(p) && st.lock[p] == null); },
