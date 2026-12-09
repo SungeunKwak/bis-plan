@@ -565,7 +565,7 @@ function setHTML(el, html) {
   if (fid) { const x = document.getElementById(fid); if (x) { x.focus(); if (ss != null) try { x.setSelectionRange(ss, ss); } catch (e) {} } }
   return true;
 }
-const GROUPS = [['coop', '다 같이 협력', 'ph-users-three', '팀 전원이 한 편이 되어 함께 깨는 게임'], ['puzzle', '퍼즐 · 스피드', 'ph-puzzle-piece', '누가 먼저 푸나, 눈과 머리로 겨루는 게임'], ['solo', '가벼운 개인전', 'ph-lightning', '규칙은 단순하고 판단은 빠르게'], ['mind', '심리전 · 블러핑', 'ph-mask-happy', '표정 관리가 필요한 눈치 게임']];
+const GROUPS = [['coop', '다 같이 협력', 'ph-users-three', '팀 전원이 한 편이 되어 함께 깨는 게임'], ['puzzle', '퍼즐 · 스피드', 'ph-puzzle-piece', '누가 먼저 푸나, 눈과 머리로 겨루는 게임'], ['solo', '가벼운 개인전', 'ph-lightning', '규칙은 단순하고 판단은 빠르게']];
 const HERO = `<svg class="hero" viewBox="0 0 560 320" role="img" aria-label="카드, 모래시계, 주사위, 칩이 놓인 게임 테이블">
 <defs>
 <radialGradient id="hT" cx="50%" cy="40%" r="60%"><stop offset="0" stop-color="#3a3a3a"/><stop offset="1" stop-color="#141414"/></radialGradient>
@@ -625,15 +625,13 @@ function shell() {
     app.innerHTML = `
 <header class="top hero-top"><a class="admbtn" href="#admin"><i class="ph ph-gear-six"></i> 관리자</a><div class="wrap heroin">
   <div class="brand">
-    <span class="kicker"><i class="ph-fill ph-sparkle"></i> 팀 두뇌 게임 라운지</span>
     <h1>BI's PLAN</h1>
     <form class="row joinf" data-form="join">
       <div class="fld avfld"><span><i class="ph ph-smiley"></i> 아바타</span><button type="button" class="avpick" data-act="avpick" aria-haspopup="dialog" aria-expanded="false" title="아바타 고르기"><span id="avnow">${h.avPic(S.av, 48)}</span><i class="ph-bold ph-pencil-simple"></i></button></div>
       <label class="fld"><span><i class="ph ph-user"></i> 닉네임</span><input id="nm" maxlength="12" autocomplete="off" placeholder="예: 찮다라" value="${h.esc(S.name)}"></label>
       <label class="fld"><span><i class="ph ph-key"></i> 방 코드</span><input id="jcode" maxlength="4" autocomplete="off" placeholder="ABCD" class="codein"></label>
-      <button class="btn yel"><i class="ph-bold ph-sign-in"></i> 입장</button>
+      <button class="btn yel joinb"><i class="ph-bold ph-sign-in"></i> 입장</button>
     </form>
-    <div class="newroom"><button type="button" class="btn pri lg newb" data-act="create"><i class="ph-fill ph-plus-circle"></i> 새 방 만들기</button><span>방을 열고, 안에서 게임을 골라 계속 바꿔 가며 즐겨요.</span></div>
   </div>
   <div class="heroart">${HERO}</div>
 </div></header>
@@ -700,7 +698,7 @@ function renderLobby() {
   if (S.view !== 'lobby') return;
   const now = Date.now();
   const rs = S.rooms.filter(r => r.phase !== 'closed' && !roomExpired(r));
-  setHTML($('#lob-rooms'), rs.length ? `<ul class="rooms">${rs.map(r => {
+  setHTML($('#lob-rooms'), rs.length ? `<button type="button" class="btn sm pri roomnew" data-act="create"><i class="ph-fill ph-plus-circle"></i> 새 방 만들기</button><ul class="rooms">${rs.map(r => {
     const g = BIS.games[r.game];
     const ph = r.phase === 'play' ? ['ing', '게임 중', 'ph-play-circle'] : r.phase === 'end' ? ['end', '결과 보는 중', 'ph-trophy'] : ['wait', '대기 중', 'ph-hourglass-medium'];
     return `<li><button class="roomb" data-act="joinroom" data-code="${h.esc(r.code)}"><span class="rthumb">${g ? (g.art || g.icon || '') : ''}</span>
