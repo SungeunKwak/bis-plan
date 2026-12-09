@@ -29,7 +29,7 @@
 - 링크를 아는 누구나 들어올 수 있고, 데이터도 누구나 읽고 쓸 수 있습니다(가벼운 사내 놀이용 설계). 민감한 정보는 채팅에 쓰지 마세요.
 - 손패 같은 숨은 정보는 개발자 도구로 볼 수 있습니다.
 - 한 브라우저는 한 사람으로 인식합니다. 혼자 여러 명을 테스트하려면 다른 브라우저나 시크릿 창을 쓰세요.
-- 방·채팅은 자동으로 지워지지 않습니다. 관리자 페이지(`사이트주소/#admin`)에서 열린 방·채팅을 한 번에 지우세요. 랭킹은 남습니다. (SQL Editor에서 하루 지난 방·채팅만 지우려면 `select public.bis_cleanup();`)
+- 방·채팅은 자동으로 지워지지 않습니다. 관리자 페이지(`사이트주소/#admin`)에서 열린 방·채팅을 한 번에 지우세요. 누적 랭킹 초기화도 여기서 합니다. (SQL Editor에서 하루 지난 방·채팅만 지우려면 `select public.bis_cleanup();`)
 
 ### 관리자 설정 (한 번만)
 1. **SQL Editor** → `supabase/admin.sql`을 붙여 넣고 **Run**.
@@ -42,6 +42,6 @@
 ## 파일
 - `index.html`, `core.js`, `avatars.js`, `games/*.js` — 사이트
 - `supabase/schema.sql` — DB 설정
-- `supabase/admin.sql` — 관리자 목록·관리자 전용 지우기 함수
+- `supabase/admin.sql` — 관리자 목록·관리자 전용 지우기 함수(방·채팅·랭킹)
 - `.github/workflows/pages.yml` — 배포 (Secrets로 `config.js`를 만들어 넣음)
 - `GAME_API.md` — 게임 추가용 개발 문서

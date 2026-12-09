@@ -369,7 +369,7 @@ async function deleteRoom(code) {
     await S.db.doc('rooms/' + code).delete();
   } catch (e) {}
 }
-/* ---------- 관리자: 열린 방·채팅 한 번에 지우기 ----------
+/* ---------- 관리자: 열린 방·채팅·랭킹 한 번에 지우기 ----------
    웹 사이트(Supabase)에서만 열린다. Supabase Auth로 로그인한 계정이 bis_admins 표에 있어야 하고,
    지우기는 DB 함수 bis_admin_wipe가 관리자인지 다시 확인한 뒤에 실행한다. */
 const ADM_FLAG = 'bisplan-admin';
@@ -415,14 +415,15 @@ async function adminLogin(el) {
 async function adminLogout() {
   const sb = admClient(); if (sb) await sb.auth.signOut().catch(() => {});
   LS.set(ADM_FLAG, false);
-  Object.assign(S.adm, { auth: 'out', rooms: null, chat: null, email: '', arm: '' });
+  Object.assign(S.adm, { auth: 'out', rooms: null, chat: null, boards: null, email: '', arm: '' });
   renderAdmin(); toast('로그아웃했어요.');
 }
 async function adminLoad() {
   if (S.adm.auth !== 'ok') return;
   try {
-    const rs = await S.db.collection('rooms').limit(300).get(), cs = await S.db.collection('lobby/main/chat').limit(1000).get();
+    const rs = await S.db.collection('rooms').limit(300).get(), cs = await S.db.collection('lobby/main/chat').limit(1000).get(), bs = await S.db.collection('boards').limit(500).get();
     S.adm.rooms = rs.docs.map(d => Object.assign({ id: d.id }, d.data())); S.adm.chat = cs.docs.length;
+    S.adm.boards = bs.docs.map(d => ({ id: d.id, n: Object.keys((d.data() || {}).p || {}).length })).filter(b => b.n);
   } catch (e) { toast('목록을 불러오지 못했어요.'); }
   renderAdmin();
 }
@@ -447,7 +448,7 @@ function renderAdmin() {
   const live = ld ? [] : rooms.filter(r => r.phase !== 'closed');
   const gn = g => (BIS.games[g] && BIS.games[g].name) || g || '-';
   setHTML(el, `<div class="admwho"><span class="mut"><i class="ph ph-user-circle"></i> ${h.esc(A.email || '')}</span><button type="button" class="btn sm ghost" data-act="adminlogout"><i class="ph ph-sign-out"></i> 로그아웃</button></div>
-  <p class="mut admnote"><i class="ph ph-warning-circle"></i> 지운 방과 채팅은 되돌릴 수 없어요. 방 안에 있던 사람은 로비로 돌아가요. 랭킹은 지우지 않아요.</p>
+  <p class="mut admnote"><i class="ph ph-warning-circle"></i> 지운 방·채팅·랭킹은 되돌릴 수 없어요. 방 안에 있던 사람은 로비로 돌아가요.</p>
   <div class="admgrid">
     <section class="sidecard admcard"><h2 class="sec"><i class="ph ph-door-open"></i> 열린 방 <small>${ld ? '…' : live.length + '개'}</small></h2>
       ${ld ? '<p class="mut">불러오는 중…</p>' : live.length ? `<ul class="admlist">${live.map(r => `<li><b class="code">${h.esc(r.code || r.id)}</b><span>${h.esc(gn(r.game))}</span><span class="mut">${h.esc(r.hostName || '')}</span><span class="mut sm">${r.createdAt ? new Date(r.createdAt).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''}</span></li>`).join('')}</ul>` : '<p class="mut">열린 방이 없어요.</p>'}
@@ -455,6 +456,10 @@ function renderAdmin() {
     <section class="sidecard admcard"><h2 class="sec"><i class="ph ph-chats-circle"></i> 채팅 <small>${A.chat == null ? '…' : '로비 ' + A.chat + '개'}</small></h2>
       <p class="mut">로비 채팅과 모든 방 안의 채팅을 지워요.</p>
       <button type="button" class="btn admdanger" data-act="adminchat" ${busy || ld ? 'disabled' : ''}><i class="ph-bold ph-trash"></i> ${busy === 'chat' ? '지우는 중…' : A.arm === 'chat' ? '정말 지울까요? 한 번 더 누르세요' : '채팅 모두 지우기'}</button></section>
+    <section class="sidecard admcard"><h2 class="sec"><i class="ph ph-ranking"></i> 누적 랭킹 <small>${A.boards == null ? '…' : A.boards.length + '개 게임'}</small></h2>
+      ${A.boards == null ? '<p class="mut">불러오는 중…</p>' : A.boards.length ? `<ul class="admlist">${A.boards.map(b => { const t = b.id.endsWith('-team'), g = t ? b.id.slice(0, -5) : b.id; return `<li><span>${h.esc(gn(g))}${t ? ' <small class="mut">팀전</small>' : ''}</span><span class="mut">${b.n}명</span></li>`; }).join('')}</ul>` : '<p class="mut">쌓인 랭킹이 없어요.</p>'}
+      <p class="mut">모든 게임의 개인전·팀전 누적 랭킹을 처음부터 다시 시작해요.</p>
+      <button type="button" class="btn admdanger" data-act="adminboards" ${busy || A.boards == null || !A.boards.length ? 'disabled' : ''}><i class="ph-bold ph-trash"></i> ${busy === 'boards' ? '지우는 중…' : A.arm === 'boards' ? '정말 초기화할까요? 한 번 더 누르세요' : '랭킹 모두 초기화'}</button></section>
   </div>
   <button type="button" class="btn sm ghost" data-act="adminload" ${busy ? 'disabled' : ''}><i class="ph ph-arrows-clockwise"></i> 새로고침</button>`);
 }
@@ -477,6 +482,7 @@ async function adminWipe(what, done) {
 }
 const adminRooms = () => adminWipe('rooms', '열린 방을 모두 없앴어요.');
 const adminChat = () => adminWipe('chat', '채팅을 모두 지웠어요.');
+const adminBoards = () => adminWipe('boards', '랭킹을 모두 초기화했어요.');
 async function pruneRooms() {
   if (S.pruneAt && Date.now() - S.pruneAt < 10 * 60e3) return;
   S.pruneAt = Date.now();
@@ -904,6 +910,7 @@ const ACT = {
   adminload: () => adminLoad(),
   adminrooms: () => adminRooms(),
   adminchat: () => adminChat(),
+  adminboards: () => adminBoards(),
   adminlogout: () => adminLogout(),
   start: () => startGame(),
   tolobby: () => h.hostMut(r => { r.phase = 'lobby'; r.st = null; r.gid = ''; }),

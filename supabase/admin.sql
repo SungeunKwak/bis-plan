@@ -14,8 +14,9 @@ language sql stable security definer set search_path = public as $$
   select exists (select 1 from public.bis_admins where user_id = auth.uid());
 $$;
 
--- 관리자만: what = 'rooms' 이면 모든 방(방 안 참가자·채팅 포함), 'chat' 이면 로비·방 채팅 전부를 지웁니다.
--- 랭킹(boards/)은 지우지 않습니다. 지운 문서 수를 돌려줍니다.
+-- 관리자만: what = 'rooms' 이면 모든 방(방 안 참가자·채팅 포함), 'chat' 이면 로비·방 채팅 전부,
+-- 'boards' 이면 모든 게임의 누적 랭킹을 지웁니다. 지운 문서 수를 돌려줍니다.
+-- (이미 실행한 적이 있어도 이 파일 전체를 다시 Run 하면 됩니다.)
 create or replace function public.bis_admin_wipe(what text) returns integer
 language plpgsql security definer set search_path = public as $$
 declare n integer;
@@ -25,6 +26,8 @@ begin
     delete from public.bis_docs where path like 'rooms/%';
   elsif what = 'chat' then
     delete from public.bis_docs where path like 'lobby/main/chat/%' or path ~ '^rooms/[^/]+/chat/';
+  elsif what = 'boards' then
+    delete from public.bis_docs where path like 'boards/%';
   else
     raise exception 'bad target';
   end if;
