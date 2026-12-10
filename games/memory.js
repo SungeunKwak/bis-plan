@@ -105,6 +105,8 @@ const SIM = (a, b) => GR[a].filter(g => GR[b].includes(g)).length;
 const flag = id => `<svg viewBox="0 0 30 20" class="g-mm-fl" aria-hidden="true">${ART_[id] || ''}<rect x=".2" y=".2" width="29.6" height="19.6" fill="none" stroke="#0000002e" stroke-width=".4"/></svg>`;
 const fname = id => NM[id] || '';
 
+/* 튜토리얼 봇용 고정 난수 0~1 (같은 판·봇·라운드면 같은 값) */
+const rf = (...a) => { let x = 2166136261; for (const ch of a.join('|')) x = Math.imul(x ^ ch.charCodeAt(0), 16777619) >>> 0; x ^= x >>> 15; x = Math.imul(x, 2246822507) >>> 0; x ^= x >>> 13; return (x >>> 0) / 4294967296; };
 const tm = (ts, ms) => h.timer ? h.timer(ts, ms) : `${h.until(ts)}초`;
 const av = (p, z) => h.avatar ? h.avatar(p, z || 28) : '';
 const dots = (r, R) => `<span class="g-mm-rd" aria-label="라운드 ${r}/${R}">${Array.from({ length: R }, (_, i) => `<i class="${i + 1 < r ? 'd' : i + 1 === r ? 'c' : ''}"></i>`).join('')}</span>`;
@@ -271,6 +273,34 @@ BIS.reg('memory', {
     if (h.confetti) h.confetti();
   },
   endView(c) { return scoreHTML(c); },
+  mon(c) {
+    const st = c.st, cf = st.cf, IN = cf.inn, rows = {};
+    const sub = p => { const a = c.acts[p]; return a && a.r === st.r && validPick(a, cf) ? a : null; };
+    for (const p of c.order) {
+      if (st.phase === 'show') rows[p] = { s: 'play', t: '기억하는 중' };
+      else if (st.phase === 'pick') { const a = sub(p); rows[p] = a ? { s: 'done', t: '제출함', at: a.at } : { s: 'play', t: '고르는 중' }; }
+      else { const x = st.rs[p]; rows[p] = !x ? { s: 'bad', t: '미제출' } : { s: x.c === IN ? 'ok' : x.c ? 'done' : 'bad', t: `${x.c}/${IN} 맞힘 · +${x.s}`, p: x.c / IN }; }
+    }
+    const n = c.order.filter(sub).length;
+    return { head: `라운드 ${st.r} / ${st.R} · ${{ show: '기억하기', pick: '고르기', res: '결과' }[st.phase]}`, until: st.until, total: { show: cf.showMs, pick: cf.pickMs, res: RES_MS }[st.phase], rows,
+      note: st.phase === 'show' ? `국기 ${cf.show}장을 기억하는 중` : st.phase === 'pick' ? `${c.order.length}명 중 ${n}명 제출` : (n => n ? `${n}명이 모두 맞힘` : '모두 맞힌 사람 없음')(c.order.filter(p => st.rs[p] && st.rs[p].c === IN).length) };
+  },
+  bot(c, pid) {
+    const st = c.st, cf = st.cf, a = c.acts[pid];
+    if (st.phase !== 'pick' || (a && a.r === st.r && validPick(a, cf))) return null;
+    const k = [(c.R && c.R.gid) || '', pid, st.r], el = c.now - (st.until - cf.pickMs);
+    if (el < cf.pickMs * (0.2 + rf(...k, 't') * 0.5)) return null;
+    const A = new Set(st.ans), ord = arr => arr.slice().sort((x, y) => rf(...k, x) - rf(...k, y));
+    const hit = Math.max(0, cf.inn - Math.floor(rf(...k, 'n') * 3));
+    const p = ord(st.ans).slice(0, hit).concat(ord(st.grid.map((_, i) => i).filter(i => !A.has(i))).slice(0, cf.inn - hit));
+    return { r: st.r, p, _d: 400 };
+  },
+  tip(c) {
+    const st = c.st, a = c.acts[c.me];
+    if (st.phase === 'show') return '국기들의 색·띠 방향·무늬를 잘 기억해 두세요.';
+    if (st.phase === 'pick') return a && a.r === st.r && validPick(a, st.cf) ? '제출했어요. 다른 사람을 기다리세요.' : `방금 본 국기 ${st.cf.inn}개를 판에서 골라 제출하세요.`;
+    return '맞힌 칸과 헷갈린 국기를 확인하고 다음 라운드를 기다리세요.';
+  },
   acts: {
     'memory-pick': (el, c) => {
       const st = c.st, u = c.ui, i = +el.dataset.i, IN = st.cf.inn; if (st.phase !== 'pick' || !c.inGame || !u.sel) return;

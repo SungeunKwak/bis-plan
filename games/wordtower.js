@@ -154,6 +154,7 @@ function stuckOf(st) {
   return !canFill(m, dictOf(st).filter(w => !have.has(w)), st.N - st.words.length);
 }
 let HIST = [];
+const BT = {};   // 튜토리얼 봇 일정 (진행자 브라우저 메모리)
 
 BIS.reg('wordtower', {
   name: '단어 탑', cat: 'coop', tag: '팀 단어 조합', min: 2, time: '4~5분', coop: true,
@@ -246,6 +247,58 @@ BIS.reg('wordtower', {
     const st = R.st || {};
     if (st.res === 'ok') return { ok: true, text: `'${st.cat}' 단어 ${st.N}개로 탑을 완성했어요: ${st.words.map(x => x.w).join(', ')}` };
     return { ok: false, text: `시간이 다 됐어요. 정답 예시: ${(st.ans || []).join(', ')}` };
+  },
+  mon(c) {
+    const st = c.st, by = {}, rows = {};
+    for (const x of st.words) by[x.by] = (by[x.by] || 0) + 1;
+    for (const p of c.order) rows[p] = { s: 'play', t: by[p] ? `${by[p]}층 쌓음` : '단어 찾는 중' };
+    return { head: `탑 ${st.words.length} / ${st.N}층`, until: st.end, total: st.limit, rows,
+      note: `단어 ${st.N}개 중 ${st.words.length}개 쌓음${st.warn && st.stuck ? ' · 막힘, 단어를 빼야 해요' : ''}` };
+  },
+  bot(c, pid) {
+    const st = c.st; if (st.res || st.words.length >= st.N) return null;
+    const a = c.acts[pid]; if (a && a.n > (st.seen[pid] || 0)) return null;   // 보낸 행동이 아직 처리 전
+    const k = c.R.gid + ':' + pid, start = st.end - st.limit, gap = () => h.byDiff(c.R, [30000, 22000, 15000]) + h.rnd(h.byDiff(c.R, [25000, 18000, 15000]));
+    let T = BT[k];
+    if (!T) {
+      T = BT[k] = { next: start + 20000 + c.order.indexOf(pid) * 8000 + h.rnd(15000), n: a ? a.n : 0, plan: null };
+      if (pid === c.order.find(p => /^tutbot/.test(p)) && h.botSay) h.botSay(pid, '블록 글자로 만들 수 있는 짧은 단어부터 찾아봐요!');
+    }
+    if (a && a.n !== T.n) {   // 방금 보낸 행동이 처리됨 → 다음 일정
+      const was = T.plan; T.n = a.n; T.plan = null; T.next = c.now + (T.f ? 6000 + h.rnd(8000) : gap()); T.f = 0;
+      if (was && was.rm != null && h.botSay) h.botSay(pid, '탑이 막혀서 한 층 뺐어요. 다른 단어로 채워 봐요!');
+    }
+    if (c.now < T.next) return null;
+    const used = usedSet(st), m = {}, have = new Set(st.words.map(x => x.w)), dict = dictOf(st), need = st.N - st.words.length;
+    for (const b of st.blocks) if (!used.has(b.id)) m[b.s] = (m[b.s] || 0) + 1;
+    const fit = w => { const q = cnt(Array.from(w)); for (const s in q) if ((m[s] || 0) < q[s]) return false; return true; };
+    const P = T.plan;
+    if (P && (P.rm != null ? (st.words[P.rm] || {}).w === P.w : !have.has(P.w))) return P;   // 다시 불려도 같은 행동
+    const ansW = st.ans.filter(w => !have.has(w) && fit(w));
+    if (need === 1 && ansW.length && c.now < start + st.limit * (0.6 + c.order.indexOf(pid) * 0.04)) return null;   // 마지막 한 층은 잠시 사람 몫으로
+    let plan = null; T.f = 0;
+    if (Math.random() < 0.12) { const bad = dict.filter(w => !have.has(w) && !fit(w)); if (bad.length) { plan = { w: h.pick(bad) }; T.f = 1; } }   // 가끔 헛손질
+    if (!plan && ansW.length && Math.random() < 0.85) plan = { w: h.pick(ansW) };
+    if (!plan) {
+      const rest = w => { const mm = Object.assign({}, m); for (const s of Array.from(w)) mm[s]--; return canFill(mm, dict.filter(x => !have.has(x) && x !== w), need - 1); };
+      const alt = h.shuffle(dict.filter(w => !have.has(w) && fit(w))).slice(0, 12).find(rest);
+      if (alt) plan = { w: alt };
+      else if (ansW.length) plan = { w: h.pick(ansW) };
+      else if (st.words.length) {   // 막힘: 정답 예시가 아닌 층부터 빼기
+        const ix = st.words.map((x, i) => i).filter(i => !st.ans.includes(st.words[i].w));
+        const i = ix.length ? h.pick(ix) : h.rnd(st.words.length);
+        plan = { rm: i, w: st.words[i].w };
+      }
+    }
+    if (!plan) return null;
+    T.plan = Object.assign(plan, { _d: 1500 + h.rnd(2000) });
+    return T.plan;
+  },
+  tip(c) {
+    const st = c.st, need = st.N - st.words.length;
+    if (st.warn && st.stuck) return '남은 블록으론 다 못 쌓아요. 탑에서 단어를 하나 빼 보세요.';
+    if (need === 1) return `한 층 남았어요! 남은 블록으로 '${h.esc(st.cat)}' 단어를 만들어 보세요.`;
+    return `블록 글자를 골라 '${h.esc(st.cat)}' 단어를 입력하세요. ${need}개 남았어요.`;
   },
   view(c) {
     const st = c.st, used = usedSet(st), left = st.blocks.length - used.size, need = st.N - st.words.length;

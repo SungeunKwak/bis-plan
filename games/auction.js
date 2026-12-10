@@ -49,6 +49,32 @@ BIS.reg('auction', {
     st.r++; if (st.r > st.R) R.phase = 'end';
     return true;
   },
+  mon(c) {
+    const st = c.st, rows = {}, last = st.hist[0], sc = c.R.score || {};
+    for (const p of c.order) {
+      const a = c.acts[p], tk = `토큰 ${sc[p] || 0}`;
+      rows[p] = (st.bank[p] || 0) <= 0.05 ? { s: 'out', t: `시간 소진 · ${tk}` }
+        : a && a.r === st.r ? { s: 'done', t: `입찰 완료 · ${tk}`, at: a.at } : { s: 'play', t: `입찰 중 · ${tk}` };
+    }
+    return { head: `라운드 ${st.r} / ${st.R}`, rows,
+      note: !last ? '가장 오래 버틴 사람이 토큰을 가져가요' : `${last.r}라운드: ${last.w ? `${c.nm(last.w)} 님 토큰 획득` : last.tie ? '동점이라 아무도 못 가져감' : '모두 포기'}` };
+  },
+  bot(c, pid) {
+    const st = c.st, a = c.acts[pid], bank = (st && st.bank[pid]) || 0;
+    if (!st || bank <= 0.05 || (a && a.r === st.r)) return null;
+    const left = Math.max(1, st.R - st.r + 1), avg = bank / left;
+    let b = Math.random() < .12 ? 0 : avg * (.3 + Math.random() * 1.5);
+    b = Math.round(Math.min(bank, b) * 10) / 10;
+    /* 사람처럼: 5초 카운트다운 + 버틴 시간(최대 15초까지만 실제로 기다림) */
+    return { r: st.r, b, _d: (b > 0 ? COUNT : 1500 + h.rnd(2500)) + Math.min(b, 15) * 1000 };
+  },
+  tip(c) {
+    const st = c.st, a = c.acts[c.me], last = st.hist[0];
+    if ((st.bank[c.me] || 0) <= 0.05) return '시간을 모두 썼어요. 남은 라운드를 지켜보세요.';
+    if (a && a.r === st.r) return '입찰했어요. 다른 사람이 손을 뗄 때까지 기다려요.';
+    if (last && last.r === st.r - 1 && last.w === c.me) return '토큰 획득! 남은 시간을 아껴 가며 다음 입찰을 하세요.';
+    return '큰 버튼을 길게 누르고, 5초 뒤부터 버틴 만큼 입찰돼요.';
+  },
   view(c) {
     const st = c.st;
     if (hold.r !== st.r && hold.ph !== 'count' && hold.ph !== 'run') hold = { r: st.r, ph: 'idle', t0: 0, b: 0, raf: 0 };

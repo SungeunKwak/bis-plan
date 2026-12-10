@@ -71,6 +71,22 @@ const ART = `<svg viewBox="0 0 400 300"><rect width="400" height="300" fill="#f3
 <path d="M272 40h90a16 16 0 0 1 16 16v34a16 16 0 0 1-16 16h-60l-22 18 4-18h-12a16 16 0 0 1-16-16V56a16 16 0 0 1 16-16z" fill="#1d4ed8"/><circle cx="296" cy="73" r="6" fill="#fff"/><circle cx="317" cy="73" r="6" fill="#fff"/><circle cx="338" cy="73" r="6" fill="#fff"/>
 <path d="M40 200h60a14 14 0 0 1 14 14v22a14 14 0 0 1-14 14H64l-16 14 2-14h-10a14 14 0 0 1-14-14v-22a14 14 0 0 1 14-14z" fill="#ffd400"/></svg>`;
 
+/* 튜토리얼 봇: 단어를 직접 쓰지 않는 간단한 힌트 */
+const CATS = [['고양이', '먹는 거예요'], ['우산', '동물이에요'], ['학교', '집에서 쓰는 물건이에요'], ['회의', '장소예요'], ['자전거', '회사에서 자주 만나요'], [null, '일상에서 볼 수 있어요']];
+const CHO = 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ';
+const cho = ch => { const x = ch.charCodeAt(0) - 0xac00; return x >= 0 && x < 11172 ? CHO[Math.floor(x / 588)] : ch; };
+function catOf(w) {
+  const i = WORDS.indexOf(w);
+  if (i < 0) return HARD.includes(w) ? '눈에 보이지 않는 말이에요' : '생활 속 활동이나 물건이에요';
+  for (const [k, t] of CATS) if (k === null || i < WORDS.indexOf(k)) return t;
+}
+function botHints(w) {
+  const a = Array.from(w);
+  return [catOf(w), `${a.length}글자예요`, `첫 글자 초성은 ${cho(a[0])}`, `마지막 글자 초성은 ${cho(a[a.length - 1])}`].filter(t => !h.norm(t).includes(h.norm(w)));
+}
+/* 지금 단어에 대해 나온 힌트·추측 (마지막 정답/패스/시간 끝 뒤부터) */
+function sinceWord(st) { const f = st.feed || []; let i = f.length; while (i > 0 && (f[i - 1].k === 'hint' || f[i - 1].k === 'guess')) i--; return f.slice(i); }
+const WBOT = {};
 function feed(st, e) { st.feed.push(e); if (st.feed.length > 12) st.feed = st.feed.slice(-12); }
 function nextWord(st) { st.wi = (st.wi + 1) % st.words.length; }
 function skipAbsent(R, present) {
@@ -156,6 +172,53 @@ BIS.reg('word', {
       }
     }
     return ch;
+  },
+  mon(c) {
+    const st = c.st, ex = st.turns[st.ti], go = st.phase === 'go', rows = {};
+    const got = st.hist.filter(x => x.ti === st.ti && x.by);
+    for (const p of c.order) {
+      const n = got.filter(x => x.by === p).length;
+      if (p === ex) rows[p] = { s: 'play', t: go ? `설명 중 · 맞힘 ${got.length}` : '시작 준비' };
+      else if (!go) rows[p] = { s: 'wait', t: st.turns.indexOf(p) < st.ti ? '설명 끝' : '대기' };
+      else rows[p] = n ? { s: 'ok', t: `정답 ${n}개` } : { s: 'play', t: '맞히는 중' };
+    }
+    return {
+      head: `차례 ${Math.min(st.ti + 1, st.turns.length)} / ${st.turns.length} · ${c.nm(ex)} 설명`,
+      until: go ? st.endAt : undefined, total: cfgOf(st).ms,
+      note: go ? `이번 차례 맞힌 단어 ${got.length}개` : `${c.nm(ex)} 님이 시작하기를 기다려요`,
+      rows,
+      ctl: c.isHost ? `<button class="btn sm ghost" data-act="word-skip"><i class="ph ph-skip-forward"></i> 이 차례 넘기기</button>` : ''
+    };
+  },
+  bot(c, pid) {
+    const st = c.st, a = c.acts[pid], ex = st && st.turns[st.ti];
+    if (!st || !ex || (a && a.ti === st.ti && a.n > (st.seen[pid] || 0))) return null; /* 보낸 행동이 아직 처리 전 */
+    const key = `${c.R.gid}:${st.ti}:${pid}`, pl = WBOT[key] || (WBOT[key] = { rd: 0, due: 0, wi: -1, lastN: 0 });
+    if (st.phase === 'ready') {
+      if (ex !== pid) return null;
+      if (!pl.rd) pl.rd = c.now + 1500 + h.rnd(2500);
+      return c.now < pl.rd ? null : { ti: st.ti, start: true, _d: 300 };
+    }
+    const isEx = ex === pid, w = st.words[st.wi], cf = cfgOf(st), cnt = st.cnt || {};
+    if (a && a.ti === st.ti && a.n !== pl.lastN) { pl.lastN = a.n; pl.due = c.now + (isEx ? 7000 + h.rnd(4000) : 6000 + h.rnd(6000)); }
+    if (pl.wi !== st.wi) { pl.wi = st.wi; pl.due = Math.max(pl.due, c.now + (isEx ? 3000 + h.rnd(2000) : 9000 + h.rnd(7000))); }
+    if (c.now < pl.due) return null;
+    const cur = sinceWord(st), nh = cur.filter(e => e.k === 'hint').length;
+    if (isEx) {
+      const hs = botHints(w);
+      if (nh < hs.length && (cf.hints < 0 || (cnt.hint || 0) < cf.hints)) return { ti: st.ti, hint: hs[nh], _d: 300 };
+      if (cf.pass < 0 || (cnt.pass || 0) < cf.pass) return { ti: st.ti, pass: true, _d: 300 };
+      return null;
+    }
+    if (cur.filter(e => e.k === 'guess' && e.p === pid).length >= 2 + nh) return null;
+    if (Math.random() < [.1, .3, .5, .65, .8][Math.min(nh, 4)]) return { ti: st.ti, g: w, _d: 300 };
+    const ct = catOf(w), same = st.words.filter(x => x !== w && catOf(x) === ct);
+    return { ti: st.ti, g: h.pick(same.length ? same : st.words.filter(x => x !== w)), _d: 300 };
+  },
+  tip(c) {
+    const st = c.st, ex = st.turns[st.ti];
+    if (c.me === ex) return st.phase === 'ready' ? '내 차례예요. 시작을 누르면 단어가 보여요.' : '단어를 쓰지 말고 힌트로 설명하세요. 어려우면 패스!';
+    return st.phase === 'ready' ? `${c.nm(ex)} 님이 설명을 시작하기를 기다려요.` : '힌트를 보고 떠오르는 단어를 입력해 맞혀 보세요.';
   },
   view(c) {
     const st = c.st, ex = st.turns[st.ti], isEx = c.me === ex;

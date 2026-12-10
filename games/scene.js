@@ -228,6 +228,34 @@ BIS.reg('scene', {
     return true;
   },
   coopResult(R) { const st = R.st || {}; return { ok: st.res === 'ok', text: st.why || '' }; },
+  mon(c) {
+    const st = c.st, rows = {};
+    if (st.ph === 'show') {
+      for (const p of c.order) rows[p] = { s: 'play', t: '장면 외우는 중' };
+      return { head: '장면 외우는 중', until: st.showEnd, total: st.show, note: `곧 질문 ${st.qn}개가 차례로 나와요`, rows };
+    }
+    const okN = {}; for (const x of st.log) if (x.ok) okN[x.p] = (okN[x.p] || 0) + 1;
+    for (const p of c.order) rows[p] = st.outP.includes(p) ? { s: 'out', t: '패스해서 빠짐' }
+      : p === st.turn ? { s: 'play', t: '답 고르는 중' } : { s: 'wait', t: okN[p] ? `정답 ${okN[p]}개` : '차례 기다리는 중' };
+    return { head: `질문 ${Math.min(st.qi + 1, st.qn)} / ${st.qn}`, note: `${st.qn}문제 중 ${st.qi}문제 연속 정답${st.outP.length ? ` · 패스 ${st.outP.length}명` : ''}`, rows };
+  },
+  bot(c, pid) {
+    const st = c.st; if (st.res || st.ph !== 'q' || st.turn !== pid) return null;
+    const a = c.acts[pid]; if (a && a.q === st.qi && a.ts === st.ts) return null;
+    const q = st.qs[st.qi], others = c.order.some(p => p !== pid && !st.outP.includes(p) && c.present.has(p));
+    const r = Math.random(), _d = 1800 + h.rnd(2500);
+    if (r < 0.06 && others) return { q: st.qi, ts: st.ts, pass: true, _d };
+    if (r >= 0.06 && r < 0.075) return { q: st.qi, ts: st.ts, ans: (q.a + 1 + h.rnd(3)) % 4, _d };
+    return { q: st.qi, ts: st.ts, ans: q.a, _d };
+  },
+  tip(c) {
+    const st = c.st;
+    if (st.ph === 'show') return '색·모양·위치·크기·점 개수를 최대한 외워 두세요.';
+    if (st.res || !st.turn) return '결과를 확인하세요.';
+    if (st.outP.includes(c.me)) return '패스해서 빠졌어요. 팀원이 끝까지 맞히길 응원하세요.';
+    if (st.turn === c.me) return c.ui.sent === st.ts ? '답을 보냈어요. 확인을 기다리세요.' : '기억나는 답을 고르세요. 자신 없으면 패스해 다음 사람에게 넘겨요.';
+    return `${c.nm(st.turn)} 님이 고르는 중이에요. 내 차례를 기다리세요.`;
+  },
   view(c) {
     const st = c.st;
     if (st.ph === 'show') {

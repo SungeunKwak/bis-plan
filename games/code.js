@@ -30,7 +30,9 @@ const pcard = (id, o) => {
 const RICON = { sum: 'plus', red: 'heart', even: 'hash', span: 'arrows-out-line-horizontal', consec: 'link', distinct: 'fingerprint', pair: 'copy', max: 'arrow-fat-up', minge: 'arrow-line-up', sumle: 'equals' };
 /* 금고 그림: open이면 문이 열리고 안에서 빛이 남 */
 const VAULT = open => `<svg class="code-vault${open ? ' open' : ''}" viewBox="0 0 120 110" aria-hidden="true"><ellipse cx="60" cy="102" rx="50" ry="6" fill="rgba(0,0,0,.12)"/><rect x="10" y="8" width="100" height="90" rx="12" fill="#1b1b1b"/><rect x="18" y="16" width="84" height="74" rx="7" fill="${open ? '#ffe9a8' : '#2c2c2c'}"/>${open ? '<g fill="#e0a800"><rect x="30" y="58" width="26" height="10" rx="2"/><rect x="34" y="48" width="26" height="10" rx="2"/><rect x="60" y="58" width="26" height="10" rx="2"/><circle cx="76" cy="44" r="7"/></g><path d="M18 16L3 22V94L18 90Z" fill="#3a3a3a" stroke="#111" stroke-width="2"/>' : '<circle cx="60" cy="53" r="20" fill="#e9e9e9" stroke="#000" stroke-width="3"/><circle cx="60" cy="53" r="4" fill="#000"/><path d="M60 37V45M60 61V69M44 53H52M68 53H76" stroke="#000" stroke-width="2.5"/><rect x="92" y="42" width="5" height="22" rx="2" fill="#777"/>'}</svg>`;
-const cardName = id => `${isRed(id) ? '빨강' : '검정'} ${num(id)}`;
+/* 튜토리얼 봇용 고정 난수 0~1 (같은 판·봇·라운드면 같은 값) */
+const rf = (...a) => { let x = 2166136261; for (const ch of a.join('|')) x = Math.imul(x ^ ch.charCodeAt(0), 16777619) >>> 0; x ^= x >>> 15; x = Math.imul(x, 2246822507) >>> 0; x ^= x >>> 13; return (x >>> 0) / 4294967296; };
+const cardName = id =>`${isRed(id) ? '빨강' : '검정'} ${num(id)}`;
 
 function feats(ids) {
   const ns = ids.map(num), sorted = ns.slice().sort((a, b) => a - b);
@@ -261,6 +263,36 @@ BIS.reg('code', {
   endView(c) {
     const st = c.st; if (!st || !st.hist.length) return '';
     return `<h3 style="margin:22px 0 8px;font-size:20px">${ic('clock-counter-clockwise')} 라운드 기록</h3><div class="code-hist">${st.hist.map(x => `<div class="code-hr"><span class="n">${x.r}</span>${x.w ? `<span class="code-crown">${ic('crown', true)}</span>${who(c, x.w, 24)}` : `<span class="mut sm">${ic('lock')} 아무도 못 엶</span>`}<span class="code-mini">${x.set.slice().sort((a, b) => a - b).map(id => pcard(id, { w: 34 })).join('')}</span></div>`).join('')}</div>`;
+  },
+  mon(c) {
+    const st = c.st, q = st.ph === 'q', rows = {};
+    for (const p of c.order) {
+      const a = c.acts[p], sent = a && a.r === st.r, lk = st.lock[p] != null;
+      if (q) rows[p] = lk ? { s: 'bad', t: '조건 불만족 · 잠김' } : sent ? { s: 'done', t: '확인 중' } : { s: 'play', t: '찾는 중' };
+      else rows[p] = st.res.w === p ? { s: 'ok', t: '금고 열기 +1', at: st.end - RT } : lk ? { s: 'bad', t: '잠김' } : { s: 'done', t: '못 찾음' };
+    }
+    const nLk = c.order.filter(p => st.lock[p] != null).length;
+    return { head: `라운드 ${st.r} / ${st.R}`, until: st.end, total: q ? st.cf.qt : RT, rows,
+      note: q ? (nLk ? `${nLk}명 잠김 · 나머지는 찾는 중` : '모두 조합을 찾는 중') : st.res.w ? '금고가 열렸어요' : st.res.why === 'skip' ? '라운드를 넘겼어요' : st.res.why === 'time' ? '시간 끝 · 아무도 못 열었어요' : '모두 실패했어요',
+      ctl: c.isHost && q ? `<button class="btn sm ghost" data-act="code-skip" data-r="${st.r}">${ic('skip-forward', true)} 라운드 넘기기</button>` : '' };
+  },
+  bot(c, pid) {
+    const st = c.st, a = c.acts[pid];
+    if (st.ph !== 'q' || st.lock[pid] != null || (a && a.r === st.r)) return null;
+    const k = [(c.R && c.R.gid) || '', pid, st.r], t0 = st.end - st.cf.qt, el = c.now - t0;
+    const at = 40000 + rf(...k, 't') * 50000, wrong = rf(...k, 'w') < 0.2;
+    if (wrong) {
+      if (el < at * 0.6) return null;
+      for (let i = 0; i < 26; i++) { if (st.sol.includes(i)) continue; const s = st.sol.slice(1).concat(i); if (check(st.rules, s) >= 0) return { r: st.r, c: s, _d: 500 }; }
+    }
+    return el < at ? null : { r: st.r, c: st.sol.slice(), _d: 500 };
+  },
+  tip(c) {
+    const st = c.st, a = c.acts[c.me];
+    if (st.ph !== 'q') return st.res.w === c.me ? '금고를 열었어요! 다음 라운드를 기다리세요.' : '정답 예시 카드를 보고 다음 라운드를 기다리세요.';
+    if (st.lock[c.me] != null) return '이번 라운드는 잠겼어요. 빨간 조건을 확인하고 다음 판을 노리세요.';
+    if (a && a.r === st.r) return '제출한 카드를 확인하는 중이에요. 잠시만 기다리세요.';
+    return '조건을 모두 만족하는 카드 4장을 골라 제출을 누르세요.';
   },
   acts: {
     'code-pick': (el, c) => {

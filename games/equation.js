@@ -11,6 +11,7 @@ const CFG = [
   { n: 8, ks: [5, 5, 5, 5, 5, 5, 5, 5], lo: 40, hi: 399, cap: 1, sec: 120 }
 ];
 const cfgOf = st => (st && st.cfg) || CFG[0];
+const BOTP = {}; /* 튜토리얼 봇 라운드별 계획 */
 /* 우선순위: ^ (오른쪽부터, 지수는 2·3만) > × ÷ (왼쪽부터, 나누어떨어질 때만) > + − (왼쪽부터). 결과·중간값은 정수, |값| ≤ 9999 */
 function evalExpr(nums, ops) {
   const v = nums.slice(), o = ops.slice();
@@ -247,6 +248,54 @@ BIS.reg('equation', {
       st.nextAt = now + 5000; st.waitMs = 5000; st.endAt = 0; ch = true;
     }
     return ch;
+  },
+  mon(c) {
+    const st = c.st, rows = {}, wait = !!st.nextAt;
+    for (const p of c.order) {
+      const a = c.acts[p];
+      if (st.solved && st.solved.p === p) rows[p] = { s: 'ok', t: '정답 +1', at: a && a.r === st.r ? a.at : undefined };
+      else if (st.locked[p]) rows[p] = wait ? { s: 'bad', t: '오답 −1' } : { s: 'done', t: '이번 라운드 끝' };
+      else rows[p] = wait ? { s: 'wait', t: st.solved ? '한발 늦음' : '못 맞힘' } : { s: 'play', t: '식 만드는 중' };
+    }
+    return {
+      head: `라운드 ${st.r} / ${st.R}`,
+      until: wait ? st.nextAt : st.endAt || undefined, total: wait ? (st.waitMs || 4000) : cfgOf(st).sec * 1000,
+      note: st.solved ? `${c.nm(st.solved.p)} 님이 먼저 맞혔어요` : st.reveal ? '아무도 못 맞혀 예시 답을 공개했어요' : `숫자 ${st.k}개로 목표 숫자 만들기`,
+      rows,
+      ctl: c.isHost && !wait ? `<button class="btn sm ghost" data-act="equation-skip"><i class="ph ph-skip-forward"></i> 이 라운드 넘기기</button>` : ''
+    };
+  },
+  bot(c, pid) {
+    const st = c.st, a = c.acts[pid];
+    if (!st || st.nextAt || st.solved || st.locked[pid] || (a && a.r === st.r)) return null;
+    const key = `${c.R.gid}:${st.r}:${pid}`, sec = cfgOf(st).sec || 90;
+    let pl = BOTP[key];
+    if (!pl) {
+      const t0 = st.endAt ? st.endAt - sec * 1000 : c.now, x = Math.random();
+      const kind = x < .55 ? 'ok' : x < .75 ? 'bad' : 'none';
+      const at = t0 + 1000 * (kind === 'ok' ? Math.min(sec - 4, 40 + h.rnd(46)) : 20 + h.rnd(Math.max(10, sec - 50)));
+      pl = BOTP[key] = { kind, at };
+    }
+    if (pl.kind === 'none' || c.now < pl.at) return null;
+    if (!pl.mv) {
+      if (pl.kind === 'ok') {
+        const m = solve(st.tiles, st.k, st.target, st.target)[st.target];
+        if (m && m.s) pl.mv = { t: m.s.t.slice(), o: m.s.o.slice() };
+      } else for (let i = 0; i < 60 && !pl.mv; i++) {
+        const t = h.shuffle(st.tiles.map((_, j) => j)).slice(0, st.k), o = t.slice(1).map(() => h.pick(['+', '-', '*', '+']));
+        const res = evalExpr(t.map(j => st.tiles[j]), o);
+        if (!res.e && res.v !== st.target) pl.mv = { t, o };
+      }
+      if (!pl.mv) { pl.kind = 'none'; return null; }
+    }
+    return { r: st.r, t: pl.mv.t, o: pl.mv.o, _d: 300 };
+  },
+  tip(c) {
+    const st = c.st;
+    if (st.solved) return st.solved.p === c.me ? '정답! 잠시 뒤 다음 라운드가 시작돼요.' : '다른 사람이 먼저 맞혔어요. 다음 라운드를 노려 보세요.';
+    if (st.reveal) return '예시 답을 보고 계산 순서를 익혀 두세요. 곧 다음 라운드예요.';
+    if (st.locked[c.me]) return '이번 라운드는 잠겼어요. 다른 사람을 기다리세요.';
+    return `숫자 ${st.k}개와 기호를 번갈아 눌러 ${st.target}을(를) 만들고 제출하세요.`;
   },
   view(c) {
     const st = c.st, u = c.ui, k = st.k, full = 2 * k - 1;

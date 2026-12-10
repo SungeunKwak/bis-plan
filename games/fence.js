@@ -184,13 +184,15 @@ function genPuzzle(cf) {
     return { n, clue, show, sol: rg.sol.sort((a, b) => a - b), uniq: true };
   }
 }
+/* 튜토리얼 봇용 고정 난수 0~1 (같은 판·봇·라운드면 같은 값) */
+const rf = (...a) => { let x = 2166136261; for (const ch of a.join('|')) x = Math.imul(x ^ ch.charCodeAt(0), 16777619) >>> 0; x ^= x >>> 15; x = Math.imul(x, 2246822507) >>> 0; x ^= x >>> 13; return (x >>> 0) / 4294967296; };
 const MEDAL = ['#e0a800', '#9aa3ad', '#b8733d'];
 /* 시상대: 2등-1등-3등 */
 function podium(c, sv) {
   const H = [120, 86, 62], slot = [1, 0, 2].filter(i => i < sv.length);
   return `<div class="fence-pod">${slot.map(i => `<div class="fence-col pop" style="animation-delay:${(2 - i) * 120}ms"><span style="color:${MEDAL[i]};font-size:28px">${ic(i === 0 ? 'crown' : 'medal', true)}</span>${av(sv[i], 40)}<span class="nm">${h.esc(c.nm(sv[i]))}</span><div class="fence-blk" style="height:${H[i]}px;background:${i === 0 ? '#000' : '#3a3a3a'};animation-delay:${(2 - i) * 120}ms">${i + 1}<small style="font-size:12px;opacity:.8">+${PTS[i]}</small></div></div>`).join('')}</div>`;
 }
-function newRound(st, now) { Object.assign(st, genPuzzle(st.cf), { ph: 'q', end: now + st.cf.qt, solved: [], seen: {}, res: null }); }
+function newRound(st, now) { Object.assign(st, genPuzzle(st.cf), { ph: 'q', end: now + st.cf.qt, solved: [], ta: {}, seen: {}, res: null }); }
 
 /* ---- 그림 ---- */
 const U = 64, PAD = 22;
@@ -319,7 +321,7 @@ BIS.reg('fence', {
       for (const p of cand) {
         const a = acts[p]; st.seen[p] = a.n; ch = true;
         if (st.solved.length < PTS.length && Array.isArray(a.e) && !solveErr(a.e, st)) {
-          R.score[p] = (R.score[p] || 0) + PTS[st.solved.length]; st.solved.push(p);
+          R.score[p] = (R.score[p] || 0) + PTS[st.solved.length]; st.solved.push(p); (st.ta = st.ta || {})[p] = now;
         }
       }
       if (st.solved.length >= PTS.length || (live.length && live.every(p => st.solved.includes(p))) || now >= st.end) {
@@ -369,6 +371,28 @@ BIS.reg('fence', {
   endView(c) {
     const st = c.st; if (!st || !st.hist.length) return '';
     return `<h3 style="margin:22px 0 8px;font-size:20px">${ic('clock-counter-clockwise')} 라운드 기록</h3><div class="fence-hist">${st.hist.map(x => `<div class="fence-hr"><span class="n">${x.r}</span>${x.solved.length ? x.solved.map((p, i) => `<span class="fence-pp"><span style="color:${MEDAL[i]}">${ic('medal', true)}</span>${av(p, 20)}${h.esc(c.nm(p))}</span>`).join('') : '<span class="mut sm">완성 없음</span>'}</div>`).join('')}</div>`;
+  },
+  mon(c) {
+    const st = c.st, q = st.ph === 'q', rows = {}, ta = st.ta || {};
+    for (const p of c.order) {
+      const k = st.solved.indexOf(p), a = c.acts[p], chk = q && k < 0 && a && a.r === st.r && st.seen[p] !== a.n;
+      rows[p] = k >= 0 ? { s: 'ok', t: `${k + 1}등 완성 +${PTS[k]}`, at: ta[p] || (a && a.at) || 0 } : chk ? { s: 'done', t: '확인 중' } : q ? { s: 'play', t: '울타리 긋는 중' } : { s: 'bad', t: '미완성' };
+    }
+    const n = st.solved.length;
+    return { head: `라운드 ${st.r} / ${st.R}`, until: st.end, total: q ? st.cf.qt : RT, rows,
+      note: q ? (n ? `${n}명 완성 · 메달 ${PTS.length - n}개 남음` : '아직 완성한 사람 없음') : n ? `이번 라운드 ${n}명 완성` : '완성한 사람 없음' };
+  },
+  bot(c, pid) {
+    const st = c.st, a = c.acts[pid];
+    if (st.ph !== 'q' || st.solved.includes(pid) || (a && a.r === st.r)) return null;
+    const k = [(c.R && c.R.gid) || '', pid, st.r], el = c.now - (st.end - st.cf.qt);
+    return el < 50000 + rf(...k, 't') * 70000 ? null : { r: st.r, e: st.sol.slice().sort((x, y) => x - y), _d: 500 };
+  },
+  tip(c) {
+    const st = c.st, k = st.solved.indexOf(c.me);
+    if (st.ph !== 'q') return '정답 울타리를 확인하고 다음 라운드를 기다리세요.';
+    if (k >= 0) return `${k + 1}등으로 완성했어요! 다른 사람을 기다리세요.`;
+    return '점 사이를 눌러 숫자에 맞는 닫힌 울타리 하나를 그리고 제출하세요.';
   },
   acts: {
     'fence-tog': (el, c) => {

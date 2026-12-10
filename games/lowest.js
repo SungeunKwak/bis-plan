@@ -44,6 +44,30 @@ BIS.reg('lowest', {
     st.r++; if (st.r > st.R) R.phase = 'end';
     return true;
   },
+  mon(c) {
+    const st = c.st, rows = {}, last = st.hist[0];
+    for (const p of c.order) {
+      const a = c.acts[p];
+      rows[p] = a && a.r === st.r ? { s: 'done', t: '카드 냄', at: a.at } : { s: 'play', t: '고르는 중' };
+    }
+    return { head: `라운드 ${st.r} / ${st.R}`, rows,
+      note: last ? (last.w ? `${last.r}라운드: ${c.nm(last.w)} 님 +${last.v}` : `${last.r}라운드: 승자 없음`) : '겹치지 않는 가장 작은 숫자를 노려요' };
+  },
+  bot(c, pid) {
+    const st = c.st, a = c.acts[pid];
+    if (!st || (a && a.r === st.r)) return null;
+    const mx = (st.cfg && st.cfg.max) || 8, used = st.used[pid] || [];
+    const free = Array.from({ length: mx }, (_, i) => i + 1).filter(v => !used.includes(v));
+    if (!free.length) return null;
+    const low = free.slice(0, Math.max(1, Math.ceil(free.length / 2)));
+    return { r: st.r, v: Math.random() < .65 ? h.pick(low) : h.pick(free) };
+  },
+  tip(c) {
+    const st = c.st, a = c.acts[c.me], last = st.hist[0];
+    if (a && a.r === st.r) return '카드를 냈어요. 다른 사람이 다 낼 때까지 기다려요.';
+    if (last && last.r === st.r - 1 && last.w === c.me) return `지난 라운드 +${last.v}점! 이번엔 어떤 카드를 낼까요?`;
+    return '남과 겹치지 않을 것 같은 작은 숫자 카드를 한 장 내세요.';
+  },
   view(c) {
     const st = c.st, mine = c.acts[c.me], done = mine && mine.r === st.r, used = st.used[c.me] || [];
     const mx = (st.cfg && st.cfg.max) || 8, cw = mx > 10 ? 52 : mx > 8 ? 58 : 64;

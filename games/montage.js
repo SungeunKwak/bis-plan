@@ -140,6 +140,32 @@ BIS.reg('montage', {
     const t = `다시 나온 얼굴 ${st.hits || 0} / ${st.rep}장 찾기 · 실수 ${st.miss || 0}번`;
     return { ok: st.res === 'ok', text: st.res === 'ok' ? t : t + (st.miss > st.max ? ` (실수는 ${st.max}번까지)` : ' (모두 찾아야 해요)') };
   },
+  mon(c) {
+    const st = c.st, i = Math.floor((c.now - st.t0) / st.dur), hit = {}, mis = {}, rows = {};
+    for (const k in st.claimed) hit[st.claimed[k]] = (hit[st.claimed[k]] || 0) + 1;
+    for (const x of st.misses) mis[x.p] = (mis[x.p] || 0) + 1;
+    for (const p of c.order) rows[p] = { s: 'play', t: hit[p] || mis[p] ? `찾음 ${hit[p] || 0}${mis[p] ? ` · 실수 ${mis[p]}` : ''}` : '지켜보는 중' };
+    return { head: c.now < st.t0 ? '곧 시작해요' : i >= st.n ? '결과 정리 중' : `${i + 1} / ${st.n}장`, until: endAt(st), total: endAt(st) - st.t0 + LEAD, rows,
+      note: `다시 나온 얼굴 ${st.hits} / ${st.rep}장 찾음 · 실수 ${st.miss} / ${st.max}번` };
+  },
+  bot(c, pid) {
+    const st = c.st; if (st.res) return null;
+    const t = c.now - st.t0, i = Math.floor(t / st.dur); if (t < 0 || i >= st.n + 1) return null;
+    /* 지금 장면, 또는 방금 넘어간 장면(0.6초 안)을 보고 판단 */
+    const j = i < st.n && (i < 1 || t - i * st.dur > 600) ? i : i - 1; if (j < 0 || j >= st.n) return null;
+    const a = c.acts[pid]; if ((a && a.i === j) || st.bz[pid + ':' + j]) return null;
+    let x = 7; for (const ch of c.R.gid + ':' + pid + ':' + j) x = Math.imul(x ^ ch.charCodeAt(0), 0x5bd1e995) >>> 0;   // 장면마다 고정된 '기억력' 주사위
+    x ^= x >>> 15; x = Math.imul(x, 0x2c1b3c6d) >>> 0; x ^= x >>> 12;
+    const r = (x >>> 0) % 1000 / 1000, rep = st.seq[j].rep >= 0;
+    if (rep ? st.claimed[j] || r >= h.byDiff(c.R, [0.55, 0.65, 0.75]) : r >= 0.008) return null;
+    return { i: j, _d: 250 + h.rnd(400) };
+  },
+  tip(c) {
+    const st = c.st, t = c.now - st.t0;
+    if (t < 0) return '곧 얼굴이 지나가요. 화면에 집중하세요!';
+    if (t >= st.n * st.dur) return '끝! 결과를 정리하는 중이에요.';
+    return st.hits < st.rep ? '아까 본 얼굴이 다시 나오면 "나왔던 거예요!"를 누르세요.' : '반복 얼굴을 다 찾았어요! 이제 잘못 누르지 않게 조심해요.';
+  },
   view(c) {
     const st = c.st, s = slideHTML(st);
     const found = Object.keys(st.claimed).map(Number).sort((a, b) => a - b);

@@ -30,6 +30,8 @@ const CFG = [
     ov: { L: [8, 8], k: 4, r: [24, 50] }, tr: { fan: 0.3, k: [4, 5], m: [2, 2], g: [3, 3], r: [28, 60] } }
 ];
 const rin = ([a, b]) => a + h.rnd(b - a + 1);
+/* 튜토리얼 봇용 고정 난수 0~1 (같은 판·봇·라운드면 같은 값) */
+const rf = (...a) => { let x = 2166136261; for (const ch of a.join('|')) x = Math.imul(x ^ ch.charCodeAt(0), 16777619) >>> 0; x ^= x >>> 15; x = Math.imul(x, 2246822507) >>> 0; x ^= x >>> 13; return (x >>> 0) / 4294967296; };
 const tmr = (ts, tot) => h.timer ? h.timer(ts, tot) : `<span class="pill">${h.until(ts)}초</span>`;
 const WOOD = { top: '#f1d29b', left: '#d49a55', right: '#a86a32', edge: '#4a2f14', grain: 'rgba(74,47,20,.22)' };
 const PAINT = { top: '#8fc1ec', left: '#4f8fd0', right: '#2f6aa8', edge: '#10304f', grain: 'rgba(16,48,79,.18)' };
@@ -516,6 +518,32 @@ BIS.reg('count', {
   endView(c) {
     const st = c.st; if (!st || !st.hist.length) return '';
     return `<h3 style="margin:22px 0 8px;font-size:20px">${ic('clock-counter-clockwise')} 라운드 기록</h3><div class="count-hist">${st.hist.map(x => `<div class="count-hr"><span class="n">${x.r}</span>${ic(TK(x.k).i, true)}<span class="mut sm">${TK(x.k).t}</span><b>${x.ans}</b><span class="count-ppl" style="margin:0">${x.right.length ? x.right.map((p, i) => `<span class="count-pp${i === 0 ? ' on' : ''}">${av(p, 20)}${h.esc(c.nm(p))}</span>`).join('') : '<span class="mut sm">맞힌 사람 없음</span>'}</span></div>`).join('')}</div>`;
+  },
+  mon(c) {
+    const st = c.st, Q = st.ph === 'q', res = st.res, rows = {};
+    for (const p of c.order) {
+      const a = c.acts[p], on = a && a.r === st.r;
+      if (Q) rows[p] = on ? { s: 'done', t: '제출함', at: a.at } : { s: 'play', t: '세는 중' };
+      else { const ri = res.right.indexOf(p); rows[p] = ri >= 0 ? { s: 'ok', t: ri ? '정답 +1' : '가장 빠른 정답 +2', at: on ? a.at : 0 } : res.picks[p] == null ? { s: 'bad', t: '답 없음' } : { s: 'bad', t: '오답' }; }
+    }
+    const n = c.order.filter(p => c.acts[p] && c.acts[p].r === st.r).length;
+    return { head: `라운드 ${st.r} / ${st.R} · ${TK(st.q.k).t}`, until: st.end, total: Q ? st.cf.qt : RT, rows,
+      note: Q ? `${c.order.length}명 중 ${n}명 제출` : `${res.right.length}명 정답` };
+  },
+  bot(c, pid) {
+    const st = c.st, a = c.acts[pid];
+    if (st.ph !== 'q' || (a && a.r === st.r)) return null;
+    const k = [(c.R && c.R.gid) || '', pid, st.r], el = c.now - (st.end - st.cf.qt);
+    if (el < st.cf.qt * (0.25 + rf(...k, 't') * 0.5)) return null;
+    let v = st.q.ans;
+    if (rf(...k, 'w') < 0.3) v = Math.max(0, v + (rf(...k, 's') < 0.5 ? -1 : 1) * (1 + Math.floor(rf(...k, 'd') * 2)));
+    return { r: st.r, v, _d: 400 };
+  },
+  tip(c) {
+    const st = c.st, a = c.acts[c.me];
+    if (st.ph !== 'q') return '정답과 내 답을 비교해 보고 다음 그림을 기다리세요.';
+    if (a && a.r === st.r) return '답을 냈어요. 다른 사람이 낼 때까지 기다리세요.';
+    return '그림을 잘 보고 개수를 세어 숫자로 입력하세요. 한 번만 낼 수 있어요.';
   },
   forms: {
     'count-ans': (f, c) => {

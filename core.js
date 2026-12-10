@@ -108,15 +108,18 @@ const LS = {
 };
 
 /* ---------- 로컬 대체 저장소 (공유 저장소가 없을 때: 같은 브라우저의 탭끼리) ---------- */
-function mockDB() {
-  const KEY = 'bisplan-mockdb';
-  const read = () => LS.get(KEY, {});
+/* mem=true: 이 탭 안에서만 쓰는 임시 저장소 (튜토리얼용, 다른 탭·서버와 공유 안 함) */
+function mockDB(mem) {
+  const KEY = 'bisplan-mockdb', M = {};
+  const read = () => mem ? M : LS.get(KEY, {});
   const subs = new Set();
   let bc = null;
-  try { bc = new BroadcastChannel(KEY); bc.onmessage = () => fire(); } catch (e) {}
-  window.addEventListener('storage', e => { if (e.key === KEY) fire(); });
+  if (!mem) {
+    try { bc = new BroadcastChannel(KEY); bc.onmessage = () => fire(); } catch (e) {}
+    window.addEventListener('storage', e => { if (e.key === KEY) fire(); });
+  }
   function fire() { for (const f of subs) { try { f(); } catch (e) { console.error(e); } } }
-  function write(fn) { const d = read(); fn(d); LS.set(KEY, d); if (bc) bc.postMessage(1); setTimeout(fire, 0); }
+  function write(fn) { const d = read(); fn(d); if (!mem) { LS.set(KEY, d); if (bc) bc.postMessage(1); } setTimeout(fire, 0); }
   const isObj = v => v && typeof v === 'object' && !Array.isArray(v);
   const merge = (a, b) => { for (const k in b) { const v = b[k]; if (isObj(v) && isObj(a[k])) merge(a[k], v); else a[k] = h.clone(v); } return a; };
   const meta = { fromCache: false, hasPendingWrites: false };
@@ -211,7 +214,9 @@ function commitRoom(r) {
     .then(() => { S.busy = false; setTimeout(hostRun, 20); });
   renderRoom();
 }
-function waitIds() { return S.players.slice().sort((a, b) => (a.at || 0) - (b.at || 0)).map(p => p.id); }
+/* 대기실 참가자 순서. 진행자가 옵저버면 진행자는 빠진다 */
+function waitIds(R) { R = R || S.room; return S.players.slice().sort((a, b) => (a.at || 0) - (b.at || 0)).map(p => p.id).filter(id => !(R && R.obs && id === R.hostId)); }
+const isMon = c => !!(c && c.isHost && c.R.obs && !c.inGame && c.R.phase === 'play');
 function fillTeams(teams, ids) {
   const t = Object.assign({}, teams || {});
   Object.keys(t).forEach(p => { if (!ids.includes(p)) delete t[p]; });
@@ -292,7 +297,7 @@ function hostRun() {
   const r = h.clone(R), c = ctxFor(r);
   let ch = false;
   try { ch = !!G.resolve(r, c.acts, c.present, Date.now()); } catch (e) { console.error(e); }
-  if (ch) { r.v = (R.v || 0) + 1; if (r.phase === 'end' && r.gid && r.boardGid !== r.gid) { r.boardGid = r.gid; recordBoard(h.clone(r)); } commitRoom(r); }
+  if (ch) { r.v = (R.v || 0) + 1; if (r.phase === 'end' && r.gid && r.boardGid !== r.gid) { r.boardGid = r.gid; if (!S.tut) recordBoard(h.clone(r)); } commitRoom(r); }
   const cur = ch ? r : R;
   let t = null; try { t = G.timer ? G.timer(cur.st, cur) : null; } catch (e) {}
   if (t && !ch) S.hostTimer = setTimeout(hostRun, Math.max(30, t - Date.now() + 40));
@@ -309,7 +314,7 @@ h.render = () => renderRoom();
 function startGame() {
   h.hostMut(r => {
     const G = BIS.games[r.game];
-    const ps = S.players.slice().sort((a, b) => (a.at || 0) - (b.at || 0)).slice(0, G.max);
+    const ps = S.players.slice().sort((a, b) => (a.at || 0) - (b.at || 0)).filter(p => !(r.obs && p.id === r.hostId)).slice(0, G.max);
     if (ps.length < G.min) { toast(`${G.name}은(는) ${G.min}명 이상 있어야 시작할 수 있어요.`); return false; }
     r.order = ps.map(p => p.id);
     r.names = Object.fromEntries(S.players.map(p => [p.id, p.name || '누군가']));
@@ -514,7 +519,7 @@ async function enterRoom(code) {
   if (!s || !s.exists || s.data().phase === 'closed') { toast(`${code} 방을 찾을 수 없어요.`); return; }
   unsub('room'); unsub('players');
   S.view = 'room'; S.code = code; S.room = s.data(); S.roomSeen = true; S.players = []; S.local = null;
-  location.hash = 'room-' + code;
+  if (!S.tut) location.hash = 'room-' + code;
   const me = S.db.doc(`rooms/${code}/players/${S.pid}`);
   const ex = await me.get().catch(() => null);
   S.joinAt = (ex && ex.exists && ex.data().at) || Date.now();
@@ -685,6 +690,7 @@ function ginfoHTML(k) {
     <div class="giart">${g.art || ''}</div>
     <div class="chips wmeta"><span class="chip"><i class="ph ph-users"></i> ${g.min}~${g.max}명</span><span class="chip"><i class="ph ph-timer"></i> ${h.esc(g.time || '')}</span>${g.coop ? '<span class="chip"><i class="ph ph-handshake"></i> 협력</span>' : ''}${h.teamOk(g) ? '<span class="chip"><i class="ph ph-users-three"></i> 개인전·팀전</span>' : ''}${g.noChat ? '<span class="chip dark"><i class="ph ph-chat-slash"></i> 게임 중 채팅 꺼짐</span>' : ''}</div>
     <ol class="rules">${(g.rules || []).map((x, i) => `<li><span class="rn">${i + 1}</span><span>${h.esc(x)}</span></li>`).join('')}</ol>
+    <div class="tutcta"><span class="tutic"><i class="ph-fill ph-graduation-cap"></i></span><div><b>처음이라면 튜토리얼로 연습해 보세요</b><p class="mut sm">가상 플레이어 2명과 난이도 하로 한 판 해 봐요. 기록은 남지 않아요.</p></div><button type="button" class="btn yel" data-act="tutorial" data-g="${k}"><i class="ph-fill ph-play-circle"></i> 튜토리얼</button></div>
     <footer class="avft"><span class="mut sm"><i class="ph ph-info"></i> 방 안에서 언제든 다른 게임으로 바꿀 수 있어요.</span><button type="button" class="btn pri" data-act="create" data-g="${k}"><i class="ph-fill ph-plus-circle"></i> 새 방 만들기</button></footer></div>`;
 }
 function gcard(k) {
@@ -743,8 +749,8 @@ function renderRoom() {
   const c = ctxFor(R), G = c.G;
   boardSub(boardKey(R));
   setHTML($('#r-head'), `<div class="rhead"><span class="rhart">${G ? (G.art || G.icon || '') : ''}</span><div class="brand"><p class="crumb"><i class="ph-fill ph-sparkle"></i> BI's PLAN · ${R.phase === 'play' ? '게임 중' : R.phase === 'end' ? '결과' : '대기실'}</p><h1>${h.esc(G ? G.name : '알 수 없는 게임')} ${h.diffChip(R, 'sm')}${h.modeChip(R, 'sm')}</h1></div></div>
-    <div class="row"><span class="codechip"><i class="ph ph-key"></i> <b>${h.esc(R.code)}</b></span>
-    <button class="btn sm ghost" data-act="copycode"><i class="ph ph-copy"></i> 코드 복사</button><button class="btn sm ghost" data-act="leave"><i class="ph ph-sign-out"></i> 나가기</button></div>`);
+    <div class="row">${S.tut ? `<span class="codechip tutc"><i class="ph-fill ph-graduation-cap"></i> <b>튜토리얼</b></span><button class="btn sm ghost" data-act="tutexit"><i class="ph ph-sign-out"></i> 연습 끝내기</button>` : `<span class="codechip"><i class="ph ph-key"></i> <b>${h.esc(R.code)}</b></span>
+    <button class="btn sm ghost" data-act="copycode"><i class="ph ph-copy"></i> 코드 복사</button><button class="btn sm ghost" data-act="leave"><i class="ph ph-sign-out"></i> 나가기</button>`}</div>`);
   let stage = '';
   if (!G) {
     /* 없어진 게임(예: 틀린그림찾기)으로 열려 있던 방은 방장이 첫 번째 게임 대기실로 돌린다 */
@@ -752,9 +758,11 @@ function renderRoom() {
     stage = `<p class="empty">이 게임은 더 이상 제공하지 않아요. 방장이 다른 게임을 고르면 이어서 할 수 있어요.</p>`;
   }
   else if (R.phase === 'lobby') stage = waitHTML(c);
+  else if (isMon(c)) stage = monitorHTML(c);
   else if (R.phase === 'play') { try { stage = G.view(c); } catch (e) { console.error(e); stage = `<p class="empty">화면을 그리는 중 오류가 났어요.</p>`; } }
   else stage = endHTML(c);
-  if (setHTML($('#stage'), `<div class="g-${R.game}">${stage}</div>`) && G && G.onRender) { try { G.onRender(c); } catch (e) { console.error(e); } }
+  if (S.tut && G) { stage = tutBar(c) + stage; tutAuto(c); }
+  if (setHTML($('#stage'), isMon(c) ? stage : `<div class="g-${R.game}">${stage}</div>`) && G && G.onRender && !isMon(c)) { try { G.onRender(c); } catch (e) { console.error(e); } }
   setHTML($('#r-side'), sideHTML(c));
   renderChat();
   if (R.phase === 'end' && R.gid && S.confFor !== R.gid) {
@@ -801,23 +809,24 @@ function pickerHTML(R, n, host) {
 }
 function waitHTML(c) {
   const R = c.R, G = c.G;
-  const ids = S.players.slice().sort((a, b) => (a.at || 0) - (b.at || 0)).map(p => p.id);
-  const n = ids.length;
+  const ids = waitIds(R);
+  const n = ids.length, obsOn = !!R.obs && !S.tut;
   return `<div class="wait">
-    ${pickerHTML(R, n, c.isHost)}
+    ${S.tut ? '' : pickerHTML(R, n, c.isHost)}
     <div class="wgrid"><div class="wart">${G.art || G.icon || ''}</div>
     <div><h2>${h.esc(G.name)}</h2><div class="chips wmeta"><span class="chip"><i class="ph ph-tag"></i> ${h.esc(G.tag || '')}</span><span class="chip"><i class="ph ph-users"></i> ${G.min}~${G.max}명</span><span class="chip"><i class="ph ph-timer"></i> ${h.esc(G.time || '')}</span>${G.coop ? '<span class="chip"><i class="ph ph-handshake"></i> 팀 전원 협력</span>' : ''}${G.noChat ? '<span class="chip dark"><i class="ph ph-chat-slash"></i> 게임 중 채팅 꺼짐</span>' : ''}${h.diffChip(R)}${h.modeChip(R)}</div>
     <ol class="rules">${(G.rules || []).map((x, i) => `<li><span class="rn">${i + 1}</span><span>${h.esc(x)}</span></li>`).join('')}</ol></div></div>
     ${h.isTeam(R) ? teamsHTML(R, ids, c.isHost) : ''}
-    ${S.board && boardRows().length ? boardHTML(G, 5) : ''}
+    ${!S.tut && S.board && boardRows().length ? boardHTML(G, 5) : ''}
     <div class="waitbar">${seatsSVG(ids)}
     <div class="waitact">${c.isHost ? `
         <button class="btn pri lg" data-act="start" ${n < G.min ? 'disabled' : ''}><i class="ph-fill ph-play"></i> 게임 시작 (${n}명)</button>
         ${n < G.min ? `<p class="mut sm"><i class="ph ph-info"></i> ${G.min}명 이상 모이면 시작할 수 있어요.</p>` : ''}${n > G.max ? `<p class="mut sm"><i class="ph ph-info"></i> 먼저 들어온 ${G.max}명만 참가하고, 나머지는 관전해요.</p>` : ''}
-        ${h.teamOk(G) ? `<div class="fld"><span><i class="ph ph-users-three"></i> 대결 방식</span><div class="dseg two" role="radiogroup">${[['solo', '개인전', 'ph-user', '각자 점수로 순위'], ['team', '팀전', 'ph-users-three', '두 팀 평균 점수 대결']].map(m => `<button type="button" role="radio" aria-checked="${(R.mode || 'solo') === m[0]}" class="${(R.mode || 'solo') === m[0] ? 'on' : ''}" data-act="mode" data-v="${m[0]}"><i class="ph-fill ${m[2]}"></i><b>${m[1]}</b><small>${m[3]}</small></button>`).join('')}</div></div>` : ''}
-        <div class="fld"><span><i class="ph ph-gauge"></i> 난이도</span><div class="dseg" role="radiogroup">${h.DIFFS.map((d, i) => `<button type="button" role="radio" aria-checked="${h.lv(R) === i}" class="${h.lv(R) === i ? 'on' : ''} d-${d[0]}" data-act="diff" data-v="${d[0]}"><i class="ph-fill ${d[2]}"></i><b>${d[1]}</b>${G.diffs && G.diffs[i] ? `<small>${h.esc(G.diffs[i])}</small>` : ''}</button>`).join('')}</div></div>
-        <button class="btn sm ghost danger" data-act="closeroom"><i class="ph ph-x-circle"></i> 방 닫기</button>`
-      : `${G.diffs ? `<p class="mut sm"><i class="ph ph-gauge"></i> 난이도 ${h.DIFFS[h.lv(R)][1]} · ${h.esc(G.diffs[h.lv(R)])}</p>` : ''}<div class="waitmsg"><span class="spin"><i class="ph ph-hourglass-medium"></i></span><p>진행자 <b>${h.esc(R.hostName || nameOf(R.hostId))}</b> 님이 게임을 시작하기를 기다리는 중이에요.</p></div>`}</div></div>
+        ${S.tut ? '' : `<div class="fld"><span><i class="ph ph-user-focus"></i> 내 참여 방식</span><div class="dseg two" role="radiogroup">${[['play', '플레이어로 참가', 'ph-game-controller', '나도 함께 게임해요'], ['obs', '옵저버로 진행', 'ph-binoculars', '게임에 빠지고 진행 현황만 봐요']].map(m => { const on = (obsOn ? 'obs' : 'play') === m[0]; return `<button type="button" role="radio" aria-checked="${on}" class="${on ? 'on' : ''}" data-act="obs" data-v="${m[0]}"><i class="ph-fill ${m[2]}"></i><b>${m[1]}</b><small>${m[3]}</small></button>`; }).join('')}</div>${obsOn ? '<p class="mut sm obsnote"><i class="ph ph-monitor"></i> 게임 중 내 화면에는 각자의 게임 화면 대신 진행 상황(진행 중·완료·정답·완료 순서)만 보여요. 화면 공유용으로 좋아요.</p>' : ''}</div>`}
+        ${h.teamOk(G) && !S.tut ? `<div class="fld"><span><i class="ph ph-users-three"></i> 대결 방식</span><div class="dseg two" role="radiogroup">${[['solo', '개인전', 'ph-user', '각자 점수로 순위'], ['team', '팀전', 'ph-users-three', '두 팀 평균 점수 대결']].map(m => `<button type="button" role="radio" aria-checked="${(R.mode || 'solo') === m[0]}" class="${(R.mode || 'solo') === m[0] ? 'on' : ''}" data-act="mode" data-v="${m[0]}"><i class="ph-fill ${m[2]}"></i><b>${m[1]}</b><small>${m[3]}</small></button>`).join('')}</div></div>` : ''}
+        ${S.tut ? '' : `<div class="fld"><span><i class="ph ph-gauge"></i> 난이도</span><div class="dseg" role="radiogroup">${h.DIFFS.map((d, i) => `<button type="button" role="radio" aria-checked="${h.lv(R) === i}" class="${h.lv(R) === i ? 'on' : ''} d-${d[0]}" data-act="diff" data-v="${d[0]}"><i class="ph-fill ${d[2]}"></i><b>${d[1]}</b>${G.diffs && G.diffs[i] ? `<small>${h.esc(G.diffs[i])}</small>` : ''}</button>`).join('')}</div></div>`}
+        ${S.tut ? '' : `<button class="btn sm ghost danger" data-act="closeroom"><i class="ph ph-x-circle"></i> 방 닫기</button>`}`
+      : `${G.diffs ? `<p class="mut sm"><i class="ph ph-gauge"></i> 난이도 ${h.DIFFS[h.lv(R)][1]} · ${h.esc(G.diffs[h.lv(R)])}</p>` : ''}<div class="waitmsg"><span class="spin"><i class="ph ph-hourglass-medium"></i></span><p>진행자 <b>${h.esc(R.hostName || nameOf(R.hostId))}</b> 님이 게임을 시작하기를 기다리는 중이에요.</p></div>${obsOn ? `<p class="mut sm obsnote"><i class="ph ph-binoculars"></i> 진행자는 이번 게임에 참가하지 않고 옵저버로 진행해요.</p>` : ''}`}</div></div>
   </div>`;
 }
 function podium(R, G, rk) {
@@ -855,10 +864,10 @@ function endHTML(c) {
       top = `<h2 class="endh"><i class="ph-fill ph-flag-banner"></i> 팀전 결과 <small>${T.win ? `${h.TEAMS[T.win][0]} 승리!` : '무승부'}</small></h2><div class="tresg">${card('A')}<span class="tvs">VS</span>${card('B')}</div>` + rankList(R, G, '<i class="ph-fill ph-user"></i> 개인 순위', true);
     } else top = rankList(R, G, '<i class="ph-fill ph-trophy"></i> 이번 판 순위');
   }
-  top += boardHTML(G);
+  if (!S.tut) top += boardHTML(G);
   let extra = ''; try { extra = G.endView ? G.endView(c) : ''; } catch (e) {}
   return `<div class="end">${top}${extra}
-    ${c.isHost ? `<div class="row gap"><button class="btn pri lg" data-act="start"><i class="ph-bold ph-arrow-clockwise"></i> 한 판 더</button><button class="btn" data-act="tolobby"><i class="ph ph-squares-four"></i> 다른 게임 고르기</button></div>` : `<p class="waitmsg"><span class="spin"><i class="ph ph-hourglass-medium"></i></span> 진행자가 다음 게임을 고르는 중이에요.</p>`}</div>`;
+    ${c.isHost ? `<div class="row gap"><button class="btn pri lg" data-act="start"><i class="ph-bold ph-arrow-clockwise"></i> 한 판 더</button>${S.tut ? `<button class="btn" data-act="tutexit"><i class="ph ph-sign-out"></i> 연습 끝내기</button>` : `<button class="btn" data-act="tolobby"><i class="ph ph-squares-four"></i> 다른 게임 고르기</button>`}</div>` : `<p class="waitmsg"><span class="spin"><i class="ph ph-hourglass-medium"></i></span> 진행자가 다음 게임을 고르는 중이에요.</p>`}</div>`;
 }
 function sideHTML(c) {
   const R = c.R, G = c.G;
@@ -878,10 +887,117 @@ function sideHTML(c) {
   const hostLive = live.has(R.hostId);
   return `<h2 class="sec"><i class="ph ph-users-three"></i> 참가자 <small>${ids.length}명${spect.length ? ` · 관전 ${spect.length}명` : ''}</small></h2>
     <ul class="plist">${rows}</ul>
-    ${spect.length ? `<p class="mut sm spect"><i class="ph ph-eye"></i> ${spect.map(p => `${h.avatar(p.id, 20)} ${h.esc(p.name)}`).join(' ')}</p>` : ''}
+    ${spect.length ? `<p class="mut sm spect"><i class="ph ph-eye"></i> ${spect.map(p => `${h.avatar(p.id, 20)} ${h.esc(p.name)}${p.id === R.hostId && R.obs ? ' <b class="obstag"><i class="ph-fill ph-binoculars"></i> 옵저버</b>' : ''}`).join(' ')}</p>` : ''}
     ${c.isHost && R.phase === 'play' ? `<div class="row gap hostc">${pend.length ? `<button class="btn sm" data-act="skipwait"><i class="ph ph-skip-forward"></i> 응답 없는 사람 제외</button>` : ''}<button class="btn sm ghost danger" data-act="abort"><i class="ph ph-stop-circle"></i> 게임 중단</button></div>` : ''}
-    ${!c.isHost ? `<p class="mut sm claim">${hostLive ? '' : '진행자가 방을 떠났어요. '}<button class="linkb" data-act="claim"><i class="ph ph-crown"></i> 진행자 이어받기</button></p>` : ''}`;
+    ${!c.isHost && !S.tut ? `<p class="mut sm claim">${hostLive ? '' : '진행자가 방을 떠났어요. '}<button class="linkb" data-act="claim"><i class="ph ph-crown"></i> 진행자 이어받기</button></p>` : ''}`;
 }
+
+/* ---------- 옵저버 모니터: 진행자가 옵저버일 때 게임판 대신 진행 현황만 (화면 공유용) ---------- */
+const MON_S = { play: ['진행 중', 'ph-dots-three-outline'], done: ['완료', 'ph-check'], ok: ['정답', 'ph-check-circle'], bad: ['오답', 'ph-x-circle'], wait: ['대기', 'ph-hourglass-medium'], out: ['제외', 'ph-prohibit'] };
+function monitorHTML(c) {
+  const R = c.R, G = c.G;
+  let M = null; try { M = G.mon ? G.mon(c) : null; } catch (e) { console.error(e); }
+  M = M || {};
+  let pend = []; try { pend = G.pending ? G.pending(c) || [] : []; } catch (e) {}
+  const live = new Set(S.players.map(p => p.id)), out = new Set(R.out || []), rows = M.rows || {};
+  const ids = R.order || [];
+  const inf = {};
+  ids.forEach(p => {
+    let r = Object.assign({}, rows[p] || { s: pend.includes(p) ? 'play' : 'done' });
+    if (!MON_S[r.s]) r.s = 'done';
+    if (!live.has(p)) r = { s: 'out', t: '나감' }; else if (out.has(p)) r = { s: 'out', t: '제외' };
+    inf[p] = r;
+  });
+  const cnt = k => ids.filter(p => k.includes(inf[p].s)).length;
+  const fin = ids.filter(p => inf[p].at && inf[p].s !== 'out').sort((a, b) => inf[a].at - inf[b].at);
+  const place = Object.fromEntries(fin.map((p, i) => [p, i + 1]));
+  const sc = R.score || {}, showSc = !G.coop;
+  const card = p => { const r = inf[p], L = MON_S[r.s];
+    return `<li class="mcard s-${r.s}">${place[p] ? `<span class="mplace${place[p] <= 3 ? ' p' + place[p] : ''}">${place[p]}<small>등</small></span>` : ''}
+      ${h.avatar(p, 52)}<b class="mnm">${h.esc(nameOf(p))}</b>
+      <span class="mbadge"><i class="ph-${r.s === 'play' ? 'bold' : 'fill'} ${L[1]}"></i> ${L[0]}</span>
+      ${r.t ? `<span class="mt">${h.esc(r.t)}</span>` : ''}
+      ${r.p != null ? `<span class="mbar"><i style="width:${Math.round(h.clamp(+r.p || 0, 0, 1) * 100)}%"></i></span>` : ''}
+      ${showSc ? `<span class="msc">${sc[p] || 0}<small>${h.esc(G.unit)}</small></span>` : ''}</li>`; };
+  const stat = (k, n, ic, lab) => `<div class="mstat ${k}"><i class="ph-fill ${ic}"></i><b>${n}</b><span>${lab}</span></div>`;
+  return `<div class="mon">
+    <div class="monhd"><div><p class="crumb mut sm"><i class="ph-fill ph-binoculars"></i> 옵저버 모니터 · 플레이어 화면은 보이지 않아요</p><h2>${h.esc(G.name)}${M.head ? ` <small>${h.esc(M.head)}</small>` : ''}</h2></div>${M.until ? h.timer(M.until, M.total || 60000) : ''}</div>
+    <div class="mstats">${stat('s-play', cnt(['play']), 'ph-dots-three-outline', '진행 중')}${stat('s-done', cnt(['done', 'ok', 'bad']), 'ph-flag-checkered', '완료')}${stat('s-ok', cnt(['ok']), 'ph-check-circle', '정답')}${stat('s-bad', cnt(['bad']), 'ph-x-circle', '오답')}</div>
+    ${M.note ? `<p class="banner info"><i class="ph-fill ph-info"></i> ${h.esc(M.note)}</p>` : ''}
+    <ul class="mgrid">${ids.map(card).join('')}</ul>
+    ${fin.length ? `<div class="mfin"><h3><i class="ph-fill ph-flag-checkered"></i> 완료 순서</h3><ol>${fin.map(p => `<li><span class="mfp">${place[p]}</span>${h.avatar(p, 26)}<b>${h.esc(nameOf(p))}</b><span class="mbadge s-${inf[p].s}">${MON_S[inf[p].s][0]}</span></li>`).join('')}</ol></div>` : ''}
+    ${M.ctl ? `<div class="row gap">${M.ctl}</div>` : ''}
+  </div>`;
+}
+
+/* ---------- 튜토리얼: 나 + 가상 플레이어 2명, 난이도 하, 이 탭 안 임시 저장소에서만 ---------- */
+async function startTutorial(game) {
+  const G = BIS.games[game]; if (!G || S.tut) return;
+  ACT.ginfoclose();
+  const T = S.tut = { game, real: S.db, realName: S.name, bots: ['tutbot1', 'tutbot2'], b: {}, n: 0, started: false, rules: false };
+  if (!S.name) S.name = '나';
+  S.db = mockDB(true);
+  const code = 'TUTO', now = Date.now();
+  const avk = h.shuffle(Object.keys(h.AVS()).filter(x => x.startsWith('a-') && x !== S.av));
+  try {
+    await S.db.doc('rooms/' + code).set({ code, game, hostId: S.pid, hostName: S.name, hostAv: S.av || '', phase: 'lobby', diff: 'lo', mode: 'solo', createdAt: now,
+      gid: '', st: null, score: {}, names: {}, order: [], out: [], v: 1, tut: true });
+    for (let i = 0; i < T.bots.length; i++) await S.db.doc(`rooms/${code}/players/${T.bots[i]}`).set({ name: '연습봇 ' + (i + 1), av: avk[i] || '', at: now + 60000 + i, a: null });
+  } catch (e) { console.error(e); }
+  await enterRoom(code);
+}
+function endTutorial() {
+  const T = S.tut; if (!T) return;
+  unsub('room'); unsub('players'); unsub('chat'); S.chatPath = '';
+  clearTimeout(S.hostTimer);
+  S.db = T.real; S.name = T.realName; S.tut = null; S.local = null; S.busy = false;
+  S.wq = Promise.resolve(); S.pq = Promise.resolve();
+  goLobby();
+}
+function tutAuto(c) {
+  const T = S.tut;
+  if (T && c.R.phase === 'lobby' && !T.started && S.players.length >= 1 + T.bots.length) { T.started = true; setTimeout(startGame, 500); }
+}
+function tutBar(c) {
+  const R = c.R, G = c.G, T = S.tut;
+  let tip = '';
+  if (R.phase === 'lobby') tip = '연습 상대 2명이 들어왔어요. 곧 게임이 시작돼요.';
+  else if (R.phase === 'end') tip = "결과를 확인해 보세요. '한 판 더'로 다시 연습하거나 '연습 끝내기'로 나갈 수 있어요.";
+  else { try { tip = G.tip ? G.tip(c) : ''; } catch (e) { console.error(e); } if (!tip) tip = '화면의 안내를 따라 해 보세요.'; }
+  return `<div class="tutbar"><div class="tuthd"><span class="tutchip"><i class="ph-fill ph-graduation-cap"></i> 튜토리얼</span><span class="tutwho">${T.bots.map(p => `${h.avatar(p, 22)} ${h.esc(nameOf(p))}`).join('')}<small>난이도 하 · 기록 안 남음</small></span><button type="button" class="btn sm ghost" data-act="tutrules" aria-expanded="${!!T.rules}"><i class="ph ph-book-open-text"></i> 규칙 ${T.rules ? '접기' : '보기'}</button></div>
+    <p class="tuttip"><i class="ph-fill ph-lightbulb"></i> <span>${h.esc(tip)}</span></p>
+    ${T.rules ? `<ol class="rules">${(G.rules || []).map((x, i) => `<li><span class="rn">${i + 1}</span><span>${h.esc(x)}</span></li>`).join('')}</ol>` : ''}</div>`;
+}
+/* 봇: 0.2초마다 확인하되 봇마다 0.7초 간격. G.bot이 처음 행동을 내면 기억해 두고, 지연 뒤 다시 물어 여전히 행동하려 하면 보낸다 */
+function tutTick() {
+  const T = S.tut, now = Date.now();
+  if (!T || S.view !== 'room' || !S.room || S.room.phase !== 'play' || (T.next || 0) > now) return;
+  T.next = now + 700;
+  const R = hostBase(), G = R && BIS.games[R.game]; if (!G || !G.bot) return;
+  const c = ctxFor(R);
+  T.bots.forEach(pid => {
+    if (!c.order.includes(pid)) return;
+    const b = T.b[pid] = T.b[pid] || {};
+    if (b.gid !== R.gid) { b.gid = R.gid; b.q = null; b.hold = 0; }
+    if ((b.hold || 0) > now) return;
+    let a = null; try { a = G.bot(c, pid); } catch (e) { console.error(e); }
+    if (!a) { b.q = null; return; }
+    if (!b.q) { const d = a._d != null ? +a._d : 1200 + h.rnd(2300); const x = Object.assign({}, a); delete x._d; b.q = { a: x, t: now + d }; return; }
+    if (now < b.q.t) return;
+    const send = b.q.a; b.q = null; b.hold = now + 1500;
+    botAct(pid, send);
+  });
+}
+function botAct(pid, data) {
+  const R = S.room, T = S.tut; if (!R || !T) return;
+  const n = T.n = Math.max(Date.now(), (T.n || 0) + 1);
+  const p = S.players.find(x => x.id === pid) || {};
+  S.db.doc(`rooms/${S.code}/players/${pid}`).set({ name: p.name || nameOf(pid), av: p.av || '', at: p.at || Date.now(), a: Object.assign({}, data, { gid: R.gid, at: Date.now(), n }) }).catch(() => {});
+}
+h.botSay = (pid, text) => {
+  if (!S.tut || !S.chatPath) return;
+  S.db.collection(S.chatPath).add({ by: pid, name: nameOf(pid), av: avOf(pid), text: String(text || '').slice(0, 300), at: Date.now() }).catch(() => {});
+};
 
 /* ---------- 이벤트 ---------- */
 const ACT = {
@@ -899,13 +1015,17 @@ const ACT = {
     if (S.chatOpen) { S.chatSeen = Date.now(); renderChat(); const l = $('#chat-list'); if (l) l.scrollTop = l.scrollHeight; setTimeout(() => { const i = $('#chat-in'); if (i) i.focus(); }, 50); }
     else renderChat();
   },
-  mode: el => { if (S.room && S.room.phase !== 'play') h.hostMut(r => { r.mode = el.dataset.v; if (r.mode === 'team') r.teams = fillTeams(r.teams, waitIds()); }); },
-  swapteam: el => { const p = el.dataset.p; if (S.room && S.room.phase !== 'play') h.hostMut(r => { r.teams = fillTeams(r.teams, waitIds()); r.teams[p] = r.teams[p] === 'A' ? 'B' : 'A'; }); },
-  shuffleteam: () => { if (S.room && S.room.phase !== 'play') h.hostMut(r => { const ids = h.shuffle(waitIds()); r.teams = {}; ids.forEach((p, i) => { r.teams[p] = i % 2 ? 'B' : 'A'; }); }); },
+  mode: el => { if (S.room && S.room.phase !== 'play') h.hostMut(r => { r.mode = el.dataset.v; if (r.mode === 'team') r.teams = fillTeams(r.teams, waitIds(r)); }); },
+  swapteam: el => { const p = el.dataset.p; if (S.room && S.room.phase !== 'play') h.hostMut(r => { r.teams = fillTeams(r.teams, waitIds(r)); r.teams[p] = r.teams[p] === 'A' ? 'B' : 'A'; }); },
+  shuffleteam: () => { if (S.room && S.room.phase !== 'play') h.hostMut(r => { const ids = h.shuffle(waitIds(r)); r.teams = {}; ids.forEach((p, i) => { r.teams[p] = i % 2 ? 'B' : 'A'; }); }); },
   diff: el => { if (S.room && S.room.phase !== 'play') h.hostMut(r => { r.diff = el.dataset.v; }); },
   create: el => createRoom(el.dataset.g),
   joinroom: el => enterRoom(el.dataset.code),
-  leave: () => leaveRoom(),
+  leave: () => S.tut ? endTutorial() : leaveRoom(),
+  obs: el => { if (S.room && S.room.phase !== 'play') h.hostMut(r => { r.obs = el.dataset.v === 'obs'; if (r.mode === 'team') r.teams = fillTeams(r.teams, waitIds(r)); }); },
+  tutorial: el => startTutorial(el.dataset.g),
+  tutexit: () => endTutorial(),
+  tutrules: () => { if (S.tut) { S.tut.rules = !S.tut.rules; renderRoom(); } },
   adminclose: () => { location.hash = 'lobby'; goLobby(); },
   adminload: () => adminLoad(),
   adminrooms: () => adminRooms(),
@@ -913,7 +1033,7 @@ const ACT = {
   adminboards: () => adminBoards(),
   adminlogout: () => adminLogout(),
   start: () => startGame(),
-  tolobby: () => h.hostMut(r => { r.phase = 'lobby'; r.st = null; r.gid = ''; }),
+  tolobby: () => S.tut ? endTutorial() : h.hostMut(r => { r.phase = 'lobby'; r.st = null; r.gid = ''; }),
   abort: () => h.hostMut(r => { r.phase = 'lobby'; r.st = null; r.gid = ''; }),
   closeroom: () => h.hostMut(r => { r.phase = 'closed'; }),
   skipwait: () => { const c = ctx(); const pend = (c.G.pending && c.G.pending(c)) || []; h.hostMut(r => { r.out = Array.from(new Set((r.out || []).concat(pend))); }); },
@@ -969,7 +1089,8 @@ setInterval(() => {
     const b = el.querySelector('b'); const v = String(Math.ceil(left / 1000)); if (b && b.textContent !== v) b.textContent = v;
   });
   const c = S.view === 'room' && S.room && S.room.phase === 'play' ? ctx() : null;
-  if (c && c.G && c.G.onTick) { try { c.G.onTick(c); } catch (e) { console.error(e); } }
+  if (c && c.G && c.G.onTick && !isMon(c)) { try { c.G.onTick(c); } catch (e) { console.error(e); } }
+  if (S.tut) tutTick();
 }, 200);
 
 /* ---------- 시작 ---------- */
