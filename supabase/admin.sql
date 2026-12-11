@@ -25,7 +25,7 @@ begin
   if what = 'rooms' then
     delete from public.bis_docs where path like 'rooms/%';
   elsif what = 'chat' then
-    delete from public.bis_docs where path like 'lobby/main/chat/%' or path ~ '^rooms/[^/]+/chat/';
+    delete from public.bis_docs where path like 'lobby/main/chat/%' or path ~ '^rooms/[^/]+/(chat|tchatA|tchatB)/';
   elsif what = 'boards' then
     delete from public.bis_docs where path like 'boards/%';
   else

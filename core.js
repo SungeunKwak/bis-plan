@@ -350,6 +350,16 @@ function subChat(path) {
     S.chat = s.docs.map(d => d.data()).reverse(); S.chat.forEach(m => { if (m.av && m.by) S.avCache[m.by] = m.av; }); renderChat();
   }, () => {});
 }
+/* 팀 채팅: 팀전 게임 중, 게임 중 채팅이 켜진 게임에서만. 내 팀 채팅은 rooms/CODE/tchatA|B 에 따로 저장 */
+function teamChatOn(R) {
+  const G = R && BIS.games[R.game];
+  return !!(G && !G.noChat && h.isTeam(R) && R.phase === 'play' && (R.order || []).includes(S.pid) && (R.teams || {})[S.pid]);
+}
+function roomChatPath(R) {
+  if (teamChatOn(R)) { if (!S.chatTab) S.chatTab = 'all'; if (S.chatTab === 'team') return `rooms/${R.code}/tchat${R.teams[S.pid]}`; }
+  else S.chatTab = '';
+  return `rooms/${R.code}/chat`;
+}
 function chatBlocked() {
   if (S.view !== 'room' || !S.room) return '';
   const G = BIS.games[S.room.game];
@@ -367,7 +377,7 @@ async function sendChat(text) {
 const roomExpired = r => !r;
 async function deleteRoom(code) {
   try {
-    for (const sub of ['players', 'chat']) {
+    for (const sub of ['players', 'chat', 'tchatA', 'tchatB']) {
       const q = await S.db.collection(`rooms/${code}/${sub}`).limit(200).get();
       for (const d of q.docs) await S.db.collection(`rooms/${code}/${sub}`).doc(d.id).delete().catch(() => {});
     }
@@ -679,7 +689,7 @@ ${S.mock ? `<div class="mockbar"><i class="ph ph-plugs"></i> 공유 저장소에
 ${S.mock ? `<div class="mockbar"><i class="ph ph-plugs"></i> 공유 저장소에 연결되지 않아 이 브라우저의 탭끼리만 함께할 수 있어요.</div>` : ''}
 <main class="wrap room">
   <section class="stage" id="stage"></section>
-  <aside class="side"><div class="sidecard" id="r-side"></div><div class="sidecard"><h2 class="sec"><i class="ph ph-chats-circle"></i> <span id="chat-title">방 채팅</span></h2>${chatBox()}</div></aside>
+  <aside class="side"><div class="sidecard" id="r-side"></div><div class="sidecard"><h2 class="sec"><i class="ph ph-chats-circle"></i> <span id="chat-title">방 채팅</span></h2><div id="chat-tabs"></div>${chatBox()}</div></aside>
 </main>`;
   }
   renderChat();
@@ -738,8 +748,10 @@ function renderChat() {
     const un = S.chat.filter(m => (m.at || 0) > S.chatSeen && m.by !== S.pid).length;
     bd.hidden = !un; bd.textContent = un > 9 ? '9+' : String(un);
   }
-  const t = $('#chat-title');
-  if (t && S.room) t.textContent = S.room.phase === 'play' ? '게임 채팅' : '방 채팅';
+  const t = $('#chat-title'), tc = S.room && teamChatOn(S.room), myT = tc ? S.room.teams[S.pid] : '';
+  if (t && S.room) t.textContent = S.room.phase === 'play' ? (tc && S.chatTab === 'team' ? `${h.TEAMS[myT][0]} 채팅` : '게임 채팅') : '방 채팅';
+  const tb = $('#chat-tabs');
+  if (tb) setHTML(tb, tc ? `<div class="ctabs" role="tablist">${[['all', 'ph-users', '전체'], ['team', h.TEAMS[myT][2], '우리 팀만']].map(([k, ic, lb]) => `<button type="button" role="tab" aria-selected="${S.chatTab === k}" class="${S.chatTab === k ? 'on' : ''}${k === 'team' ? ' t-' + myT : ''}" data-act="chattab" data-v="${k}"><i class="ph-fill ${ic}"></i> ${lb}</button>`).join('')}</div>${S.chatTab === 'team' ? `<p class="mut sm ctnote"><i class="ph ph-lock-simple"></i> ${h.esc(h.TEAMS[myT][0])} 팀원에게만 보여요.</p>` : ''}` : '');
 }
 
 function renderRoom() {
@@ -764,6 +776,7 @@ function renderRoom() {
   if (S.tut && G) { stage = tutBar(c) + stage; tutAuto(c); }
   if (setHTML($('#stage'), isMon(c) ? stage : `<div class="g-${R.game}">${stage}</div>`) && G && G.onRender && !isMon(c)) { try { G.onRender(c); } catch (e) { console.error(e); } }
   setHTML($('#r-side'), sideHTML(c));
+  const cp = roomChatPath(R); if (cp !== S.chatPath) subChat(cp);
   renderChat();
   if (R.phase === 'end' && R.gid && S.confFor !== R.gid) {
     S.confFor = R.gid;
@@ -1025,6 +1038,7 @@ const ACT = {
   obs: el => { if (S.room && S.room.phase !== 'play') h.hostMut(r => { r.obs = el.dataset.v === 'obs'; if (r.mode === 'team') r.teams = fillTeams(r.teams, waitIds(r)); }); },
   tutorial: el => startTutorial(el.dataset.g),
   tutexit: () => endTutorial(),
+  chattab: el => { S.chatTab = el.dataset.v === 'team' ? 'team' : 'all'; renderRoom(); },
   tutrules: () => { if (S.tut) { S.tut.rules = !S.tut.rules; renderRoom(); } },
   adminclose: () => { location.hash = 'lobby'; goLobby(); },
   adminload: () => adminLoad(),
