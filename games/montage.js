@@ -10,6 +10,9 @@ if (typeof document !== 'undefined') document.head.insertAdjacentHTML('beforeend
 .g-montage .mt-slide{width:100%;aspect-ratio:1;background:#fff;display:grid;place-items:center;overflow:hidden;box-shadow:inset 0 0 0 1px #e2e2e2,inset 0 12px 18px -14px rgba(0,0,0,.35),0 6px 16px rgba(0,0,0,.12);border-radius:0 0 4px 4px;position:relative}
 .g-montage .mt-slide::before{content:"";position:absolute;inset:0;background:radial-gradient(circle at 50% 45%,rgba(255,255,255,0) 55%,rgba(0,0,0,.06) 100%);pointer-events:none}
 .g-montage .mt-slide svg{width:78%;height:78%;filter:drop-shadow(0 4px 0 rgba(0,0,0,.1))}
+.g-montage .mt-slide svg.mt-face{position:absolute;inset:0;width:100%;height:100%;filter:none}
+.g-montage svg.mt-face{display:block;aspect-ratio:1;background:#d9d9d9}
+.g-montage .mt-hit svg.mt-face{border-radius:6px}
 .g-montage .mt-slide .mt-cnt{font:700 96px/1 Inter,sans-serif;color:#000}
 .g-montage .mt-slide .mt-msg{font:700 28px/1 Inter,"Noto Sans KR",sans-serif;color:#5e5e5e}
 .g-montage .mt-pull{width:22px;height:10px;border-radius:0 0 6px 6px;background:#111}
@@ -21,7 +24,7 @@ if (typeof document !== 'undefined') document.head.insertAdjacentHTML('beforeend
 .g-montage .mt-strip{display:grid;grid-template-columns:repeat(auto-fill,minmax(62px,1fr));gap:10px 6px;background:#111;border-radius:12px;padding:18px 10px;
   background-image:radial-gradient(circle,#efefef 0 3px,transparent 3.5px),radial-gradient(circle,#efefef 0 3px,transparent 3.5px);background-size:16px 12px,16px 12px;background-position:4px 2px,4px calc(100% - 2px);background-repeat:repeat-x}
 .g-montage .mt-cell{border-radius:4px;background:#fff;padding:2px 2px 4px;text-align:center;font-size:11px;line-height:13px;color:#5e5e5e;box-shadow:inset 0 0 0 3px transparent}
-.g-montage .mt-cell svg{width:100%;height:auto;display:block}
+.g-montage .mt-cell svg{width:100%;height:auto;display:block;border-radius:2px}
 .g-montage .mt-cell.rep{box-shadow:inset 0 0 0 3px var(--ok)}.g-montage .mt-cell.miss{box-shadow:inset 0 0 0 3px var(--bad)}.g-montage .mt-cell.lost{box-shadow:inset 0 0 0 3px #000;background:#e2e2e2}
 .g-montage .mt-cell b{display:block;font-size:11px;color:#000}
 .g-montage .mt-key{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
@@ -41,17 +44,143 @@ const AV = (p, z) => h.avatar ? h.avatar(p, z || 22) : '';
 let confGid = null;
 const LEGS = `<svg class="mt-legs" viewBox="0 0 200 70" aria-hidden="true"><path d="M100 0 V58 M100 30 L40 66 M100 30 L160 66" stroke="#111" stroke-width="5" stroke-linecap="round" fill="none"/><ellipse cx="100" cy="66" rx="80" ry="4" fill="#000" opacity=".12"/></svg>`;
 
-function face(it, cls) {
-  const oy = it.o === 2 ? 25 : 20;
-  return `<svg class="${cls || ''}" viewBox="0 0 40 40" aria-hidden="true">${h.shape(it.o, h.colors[it.oc], 'stroke="#1b1b1f" stroke-width="0.8" stroke-linejoin="round"')}<g transform="translate(20 ${oy}) scale(.42) translate(-20 -20)">${h.shape(it.i, h.colors[it.ic], 'stroke="#fff" stroke-width="3" stroke-linejoin="round"')}</g></svg>`;
+/* ── 얼굴: Pixabay의 AI 생성 인물 사진(가상 인물, Pixabay Content License) 17명 ──
+   사진은 눈 위치가 같도록 미리 정렬해 두었다 (games/montage/CREDITS.md).
+   한 장의 얼굴 = 사람 p + 모자 h + 안경 g + 수염 b + 머리색 d. 하나라도 다르면 다른 얼굴. */
+const DIR = 'games/montage/';
+/* 기준점(0~1): brow 눈썹, nose 코끝, mouth 입, mw 입 너비, chin 턱, fl/fr 얼굴 좌우, top 이마 위, hy 머리 밝기 */
+const PEOPLE = [
+  { m: 1, bd: 1, dy: 1, nose: .646, mouth: .712, mw: .159, chin: .857, fl: .293, fr: .724, top: .258, hair: '#754d42', hy: .335 },
+  { m: 1, bd: 1, dy: 1, nose: .638, mouth: .700, mw: .154, chin: .829, fl: .279, fr: .719, top: .268, hair: '#661c0c', hy: .17 },
+  { m: 1, bd: 1, dy: 1, nose: .640, mouth: .689, mw: .217, chin: .855, fl: .289, fr: .739, top: .235, hair: '#131c17', hy: .103 },
+  { m: 1, bd: 1, dy: 1, nose: .637, mouth: .700, mw: .176, chin: .849, fl: .306, fr: .767, top: .251, hair: '#1a1412', hy: .01 },
+  { m: 1, bd: 1, dy: 1, nose: .627, mouth: .688, mw: .174, chin: .845, fl: .274, fr: .729, top: .284, hair: '#211c1f', hy: .118 },
+  { m: 1, bd: 0, dy: 1, nose: .597, mouth: .694, mw: .234, chin: .903, fl: .272, fr: .726, top: .267, hair: '#592d1d', hy: .21 },
+  { m: 1, bd: 0, dy: 1, nose: .664, mouth: .737, mw: .172, chin: .894, fl: .228, fr: .695, top: .250, hair: '#a78c76', hy: .567 },
+  { m: 1, bd: 0, dy: 1, nose: .660, mouth: .730, mw: .170, chin: .887, fl: .196, fr: .665, top: .236, hair: '#534238', hy: .273 },
+  { m: 1, bd: 0, dy: 0, nose: .641, mouth: .709, mw: .161, chin: .858, fl: .337, fr: .796, top: .222, hair: '#6d5f54', hy: .382 },
+  { m: 0, bd: 0, dy: 1, nose: .645, mouth: .698, mw: .174, chin: .839, fl: .313, fr: .790, top: .226, hair: '#242121', hy: .135 },
+  { m: 0, bd: 0, dy: 1, nose: .630, mouth: .696, mw: .173, chin: .825, fl: .292, fr: .703, top: .253, hair: '#89827f', hy: .516 },
+  { m: 0, bd: 0, dy: 1, nose: .599, mouth: .673, mw: .164, chin: .808, fl: .303, fr: .695, top: .251, hair: '#443e44', hy: .251 },
+  { m: 0, bd: 0, dy: 1, nose: .643, mouth: .709, mw: .198, chin: .872, fl: .302, fr: .724, top: .240, hair: '#756255', hy: .399 },
+  { m: 0, bd: 0, dy: 1, nose: .623, mouth: .684, mw: .175, chin: .823, fl: .289, fr: .704, top: .271, hair: '#abaa9e', hy: .667 },
+  { m: 0, bd: 0, dy: 1, nose: .622, mouth: .677, mw: .142, chin: .785, fl: .286, fr: .707, top: .264, hair: '#26201e', hy: .132 },
+  { m: 0, bd: 0, dy: 1, nose: .610, mouth: .658, mw: .205, chin: .810, fl: .293, fr: .705, top: .263, hair: '#100e10', hy: .059 },
+  { m: 0, bd: 0, dy: 1, nose: .611, mouth: .662, mw: .216, chin: .816, fl: .298, fr: .715, top: .257, hair: '#1c131f', hy: .088 }
+];
+const NP = PEOPLE.length;
+const pfile = (i, d) => `${DIR}f${String(i + 1).padStart(2, '0')}${d ? '_d' : ''}.jpg`;
+/* 모자 사진: 파일, 가로:세로, 머리둘레 폭(모자 폭 대비), 머리 중심 x, 머리가 들어가는 높이(모자 높이 대비) */
+const HATS = [null,
+  { f: 'hat_trilby.png', ar: 408 / 280, cw: .64, cx: .50, oy: .74, k: 1.18 },
+  { f: 'hat_pith.png', ar: 452 / 290, cw: .68, cx: .47, oy: .76, k: 1.22 },
+  { f: 'hat_homburg.png', ar: 430 / 260, cw: .64, cx: .46, oy: .70, k: 1.18 }];
+const EYE = 47, IODU = 20;   // 정렬 기준: 눈 높이 47%, 눈 사이 20%
+let preloaded = false;
+function preload() {
+  if (preloaded || typeof Image === 'undefined') return; preloaded = true;
+  for (let i = 0; i < NP; i++) { new Image().src = pfile(i, 0); if (PEOPLE[i].dy) new Image().src = pfile(i, 1); }
+  for (const x of HATS) if (x) new Image().src = DIR + x.f;
+  new Image().src = DIR + 'glasses.png';
 }
-const key = it => `${it.o}-${it.oc}-${it.i}-${it.ic}`;
+/* 같은 입력이면 늘 같은 수염이 나오도록 고정 난수 */
+function prng(seed) { let x = seed >>> 0 || 1; return () => { x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; x >>>= 0; return x / 4294967296; }; }
+function mixHex(a, b, t) {
+  const p = s => [1, 3, 5].map(k => parseInt(s.slice(k, k + 2), 16));
+  const A = p(a), B = p(b);
+  return '#' + A.map((v, i) => Math.round(v + (B[i] - v) * t).toString(16).padStart(2, '0')).join('');
+}
+const beardCache = {};
+function beardSVG(pi, b, d) {
+  const k = pi + ':' + b + ':' + d; if (beardCache[k]) return beardCache[k];
+  const P = PEOPLE[pi], R = prng(pi * 97 + b * 13 + d * 7 + 5);
+  const base = d ? (P.hy < .32 ? '#7a4a24' : '#2e2119') : (P.hy > .45 ? mixHex(P.hair, '#77716a', .35) : mixHex(P.hair, '#000000', .15));
+  const cx = (P.fl + P.fr) * 50, fw = (P.fr - P.fl) * 100, ny = P.nose * 100, my = P.mouth * 100, mw = P.mw * 100, cy = P.chin * 100;
+  const mTop = ny + .6, mBot = my - 1.5, hw = mw * .62;
+  const f = v => v.toFixed(2);
+  // 수염이 덮는 모양 (콧수염 / 턱수염), 입은 비운다
+  const must = `M${f(cx - hw * 1.08)} ${f(mBot + 1.6)}Q${f(cx - hw * .85)} ${f(mTop + .2)} ${f(cx - hw * .3)} ${f(mTop)}Q${f(cx)} ${f(mTop + 1)} ${f(cx + hw * .3)} ${f(mTop)}Q${f(cx + hw * .85)} ${f(mTop + .2)} ${f(cx + hw * 1.08)} ${f(mBot + 1.6)}Q${f(cx + hw * .6)} ${f(mBot - .2)} ${f(cx)} ${f(mBot + .2)}Q${f(cx - hw * .6)} ${f(mBot - .2)} ${f(cx - hw * 1.08)} ${f(mBot + 1.6)}Z`;
+  const jaw = `M${f(cx - fw * .46)} ${f(ny + .5)}Q${f(cx - fw * .5)} ${f(cy - 3)} ${f(cx - fw * .2)} ${f(cy - .3)}Q${f(cx)} ${f(cy + 2.6)} ${f(cx + fw * .2)} ${f(cy - .3)}Q${f(cx + fw * .5)} ${f(cy - 3)} ${f(cx + fw * .46)} ${f(ny + .5)}Q${f(cx + fw * .34)} ${f(ny + 3)} ${f(cx + hw * 1.1)} ${f(mTop + .6)}L${f(cx - hw * 1.1)} ${f(mTop + .6)}Q${f(cx - fw * .34)} ${f(ny + 3)} ${f(cx - fw * .46)} ${f(ny + .5)}Z`;
+  const mouthHole = `M${f(cx - mw * .5)} ${f(my + .3)}a${f(mw * .5)} 2.3 0 1 0 ${f(mw * 1)} 0a${f(mw * .5)} 2.3 0 1 0 ${f(-mw * 1)} 0Z`;
+  const shape = b === 2 ? jaw + mouthHole : must;
+  let inside = () => true;
+  if (typeof document !== 'undefined' && typeof Path2D !== 'undefined') {
+    const cv = document.createElement('canvas').getContext('2d'), p2 = new Path2D(shape);
+    inside = (x, y) => cv.isPointInPath(p2, x, y, 'evenodd');
+  }
+  const lines = [];
+  const N = b === 2 ? 1300 : 520;
+  const x0 = b === 2 ? cx - fw * .5 : cx - hw * 1.1, x1 = b === 2 ? cx + fw * .5 : cx + hw * 1.1;
+  const y0 = b === 2 ? ny - 3 : mTop - .5, y1 = b === 2 ? cy + 2.8 : mBot + 2;
+  for (let n = 0, tries = 0; n < N && tries < N * 6; tries++) {
+    const x = x0 + (x1 - x0) * R(), y = y0 + (y1 - y0) * R();
+    if (!inside(x, y)) continue; n++;
+    const side = (x - cx) / ((x1 - x0) / 2);
+    const a = b === 2 ? Math.PI / 2 - side * .5 + (R() - .5) * .6 : Math.PI / 2 - side * 1.1 + (R() - .5) * .45;
+    const len = .7 + R() * (b === 2 ? 1.2 : .9), dx = Math.cos(a) * len / 2, dy = Math.sin(a) * len / 2;
+    const c = mixHex(base, R() < .8 ? '#000000' : '#ffffff', R() * (R() < .8 ? .35 : .1));
+    // 가장자리로 갈수록 듬성듬성 (안쪽 깊이 0~1)
+    const e = b === 2 ? 1.6 : .7;
+    const depth = [[e, 0], [-e, 0], [0, e], [0, -e], [e, e], [-e, -e], [e, -e], [-e, e]].filter(([u, v]) => inside(x + u, y + v)).length / 8;
+    if (R() > .25 + depth * .75) continue;
+    lines.push(`<path d="M${f(x - dx)} ${f(y - dy)}q${f(dx + (R() - .5) * .3)} ${f(dy)} ${f(dx * 2)} ${f(dy * 2)}" stroke="${c}" stroke-width="${f(.14 + R() * .12)}" opacity="${f((.3 + R() * .45) * (.5 + depth * .5))}"/>`);
+  }
+  return beardCache[k] = `<g style="mix-blend-mode:multiply"><path d="${shape}" fill="${base}" fill-rule="evenodd" opacity="${b === 2 ? .38 : .55}" filter="url(#${b === 2 ? 'mtblur2' : 'mtblur'})"/>
+    <g fill="none" stroke-linecap="round" filter="url(#mtsoft)">${lines.join('')}</g></g>`;
+}
+function glassesSVG(g) {
+  const L = 50 - IODU / 2, Rr = 50 + IODU / 2, y = EYE + .4;
+  if (g === 1) { const w = IODU * 2.25, ht = w / 2; return `<image href="${DIR}glasses.png" x="${50 - w / 2}" y="${y - ht * .47}" width="${w}" height="${ht}" opacity=".96"/>`; }
+  if (g === 2) {   // 얇은 금속 동그란 안경
+    const r = 8.2, col = '#b8925a';
+    return `<g fill="none" stroke="${col}" stroke-width=".85"><circle cx="${L}" cy="${y}" r="${r}" fill="rgba(255,255,255,.06)"/><circle cx="${Rr}" cy="${y}" r="${r}" fill="rgba(255,255,255,.06)"/>
+      <path d="M${L + r} ${y - 1.2}q${(Rr - L - 2 * r) / 2} -2.4 ${Rr - L - 2 * r} 0" stroke-width=".7"/><path d="M${L - r} ${y - 1}l-6 -1.4M${Rr + r} ${y - 1}l6 -1.4" stroke-width=".7"/></g>
+      <path d="M${L - 4.6} ${y - 4.4}a${r - 1.6} ${r - 1.6} 0 0 1 4 -2.4M${Rr - 4.6} ${y - 4.4}a${r - 1.6} ${r - 1.6} 0 0 1 4 -2.4" stroke="#fff" stroke-width=".7" opacity=".55" fill="none" stroke-linecap="round"/>`;
+  }
+  // 보잉 선글라스
+  const lens = cx => `M${cx - 8.6} ${y - 4.6}q8.6 -2.2 17.2 0q.8 6 -2.6 9.6q-3.6 3.2 -7.4 2.4q-4.8 -.8 -6.4 -5q-1 -3.4 -.8 -7z`;
+  const mirror = cx => `M${cx + 8.6} ${y - 4.6}q-8.6 -2.2 -17.2 0q-.8 6 2.6 9.6q3.6 3.2 7.4 2.4q4.8 -.8 6.4 -5q1 -3.4 .8 -7z`;
+  return `<defs><linearGradient id="mtsg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0d1117" stop-opacity=".96"/><stop offset="1" stop-color="#3b4654" stop-opacity=".9"/></linearGradient></defs>
+    <g stroke="#a7a9ad" stroke-width=".6" fill="url(#mtsg)"><path d="${mirror(L)}"/><path d="${lens(Rr)}"/></g>
+    <path d="M${L + 8.4} ${y - 4.4}q${(Rr - L - 16.8) / 2} -2 ${Rr - L - 16.8} 0M${L + 8} ${y - 2.6}q${(Rr - L - 16) / 2} -1.2 ${Rr - L - 16} 0M${L - 8.6} ${y - 4.4}l-5.4 -.6M${Rr + 8.6} ${y - 4.4}l5.4 -.6" stroke="#a7a9ad" stroke-width=".55" fill="none"/>
+    <path d="M${L - 5} ${y - 2.6}l3 -1M${Rr - 5} ${y - 2.6}l3 -1" stroke="#fff" stroke-width=".8" opacity=".35" stroke-linecap="round"/>`;
+}
+function hatSVG(pi, hh) {
+  const H = HATS[hh], P = PEOPLE[pi];
+  const head = (P.fr - P.fl) * 100 * H.k, w = head / H.cw, ht = w / H.ar;
+  const fx = (P.fl + P.fr) * 50, x = fx - w * H.cx, y = P.top * 100 + 5 - ht * H.oy;
+  return `<image href="${DIR}${H.f}" x="${x.toFixed(2)}" y="${y.toFixed(2)}" width="${w.toFixed(2)}" height="${ht.toFixed(2)}" filter="url(#mtshade)"/>`;
+}
+function face(it, cls) {
+  preload(); if (!it || it.p == null || !PEOPLE[it.p]) return "";
+  const P = PEOPLE[it.p];
+  return `<svg class="mt-face ${cls || ''}" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    <defs><filter id="mtsoft" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation=".1"/></filter><filter id="mtblur" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation=".8"/></filter><filter id="mtblur2" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="1.5"/></filter>
+    <filter id="mtshade" x="-10%" y="-10%" width="120%" height="140%"><feDropShadow dx="0" dy="1.6" stdDeviation="1.4" flood-color="#000" flood-opacity=".35"/></filter></defs>
+    <image href="${pfile(it.p, it.d && P.dy)}" x="0" y="0" width="100" height="100"/>
+    ${it.b ? beardSVG(it.p, it.b, it.d) : ''}${it.g ? glassesSVG(it.g) : ''}${it.h ? hatSVG(it.p, it.h) : ''}</svg>`;
+}
+const key = it => `${it.p}-${it.h}-${it.g}-${it.b}-${it.d}`;
+const wpick = ws => { let r = Math.random() * ws.reduce((a, b) => a + b, 0); for (let i = 0; i < ws.length; i++) { r -= ws[i]; if (r < 0) return i; } return 0; };
+function rawItem(p) {
+  const P = PEOPLE[p];
+  return { p, h: wpick([4, 2, 2, 2]), g: wpick([4, 2, 2, 2]), b: P.bd ? wpick([5, 2.5, 2.5]) : 0, d: P.dy && Math.random() < .3 ? 1 : 0 };
+}
 function newItem(used) {
   for (;;) {
-    const it = { o: h.rnd(6), oc: h.rnd(8), i: h.rnd(6), ic: h.rnd(8) };
-    if (it.ic === it.oc || used.has(key(it))) continue;
+    const it = rawItem(h.rnd(NP));
+    if (used.has(key(it))) continue;
     used.add(key(it)); return it;
   }
+}
+/* 닮은꼴: 같은 사람에서 소품 하나만 바꾼다 */
+function lureOf(src) {
+  const P = PEOPLE[src.p], opts = ['h', 'g'];
+  if (P.bd) opts.push('b'); if (P.dy) opts.push('d');
+  const f = h.pick(opts), c = Object.assign({}, src);
+  const n = { h: 4, g: 4, b: 3, d: 2 }[f];
+  c[f] = (src[f] + 1 + h.rnd(n - 1)) % n;
+  return c;
 }
 /* 난이도: 하 / 중 / 상 — 장수, 한 장 시간(ms), 반복 수, 최소 간격, 허용 실수, 닮은꼴(헷갈리는 얼굴) 수 */
 const CFG = [
@@ -74,12 +203,12 @@ function makeSeq(cf) {
         const i = h.pick(cand); reused.add(i);
         seq.push(Object.assign({}, seq[i], { rep: i }));
       } else if (lures.has(j)) {
-        // 앞 얼굴과 안쪽 하나만 다른 닮은꼴
+        // 앞 얼굴과 소품 하나만 다른 닮은꼴 (같은 사람)
         const src = h.pick(seq.filter(x => x.rep < 0));
         let it = null;
         for (let t = 0; t < 30 && !it; t++) {
-          const c = Object.assign({}, src, h.rnd(2) ? { i: h.rnd(6) } : { ic: h.rnd(8) });
-          if (c.ic !== c.oc && !used.has(key(c))) it = c;
+          const c = lureOf(src); delete c.rep;
+          if (!used.has(key(c))) it = c;
         }
         it = it || newItem(used); used.add(key(it));
         seq.push(Object.assign({}, it, { rep: -1 }));
@@ -100,14 +229,16 @@ function slideHTML(st) {
 }
 
 BIS.reg('montage', {
+  _face: face,
   name: '몽타주', cat: 'coop', tag: '팀 순간 기억', min: 1, time: '약 2분', coop: true, noChat: false,
   diffs: ['36장 · 1.6초 · 반복5', '40장 · 1.3초 · 반복6', '44장 · 1.1초 · 반복7'],
-  blurb: '빠르게 바뀌는 얼굴들. 아까 본 얼굴이 다시 나오면 바로 외쳐라!',
+  blurb: '빠르게 지나가는 인물 사진들. 모자·안경·수염까지 똑같은 얼굴이 다시 나오면 바로 외쳐라!',
   icon: `<svg viewBox="0 0 64 64"><rect x="8" y="8" width="48" height="6" rx="3" fill="#111"/><rect x="12" y="14" width="40" height="34" fill="#fff" stroke="#d0d0d0"/><circle cx="32" cy="31" r="12" fill="#1d4ed8"/><polygon points="32,25 37,34 27,34" fill="#ffd400" stroke="#fff" stroke-width="1.5"/><path d="M32 48v8M32 52l-8 6M32 52l8 6" stroke="#111" stroke-width="2.5" stroke-linecap="round"/></svg>`,
   art: `<svg viewBox="0 0 400 300"><rect width="400" height="300" fill="#efefef"/><ellipse cx="200" cy="272" rx="120" ry="9" fill="#000" opacity=".13"/><rect x="92" y="30" width="216" height="18" rx="9" fill="#1a1a1a"/><rect x="104" y="48" width="192" height="160" fill="#fff"/><rect x="104" y="48" width="192" height="10" fill="#000" opacity=".06"/><circle cx="200" cy="130" r="56" fill="#e63946" stroke="#000" stroke-opacity=".3" stroke-width="2"/><polygon points="200,104 224,148 176,148" fill="#2a9d8f" stroke="#fff" stroke-width="5" stroke-linejoin="round"/><rect x="190" y="208" width="20" height="10" rx="3" fill="#1a1a1a"/><path d="M200 218 V266 M200 238 L150 270 M200 238 L250 270" stroke="#1a1a1a" stroke-width="6" stroke-linecap="round"/><g opacity=".9"><rect x="22" y="196" width="70" height="52" rx="4" fill="#111"/><rect x="30" y="204" width="24" height="24" fill="#fff"/><rect x="60" y="204" width="24" height="24" fill="#fff"/><rect x="36" y="210" width="12" height="12" fill="#1d4ed8"/><circle cx="72" cy="216" r="7" fill="#e63946"/></g><path d="M312 92 l14 -14 M318 112 h20 M312 132 l14 14" stroke="#111" stroke-width="5" stroke-linecap="round"/></svg>`,
   rules: [
-    `도형 얼굴이 한 장씩 빠르게 지나가요 (장수·속도는 난이도에 따라 달라요). 바깥 모양·색과 안쪽 작은 모양·색이 모두 같아야 같은 얼굴이에요.`,
-    '그중 몇 장(5~7장)은 앞에서 이미 나왔던 얼굴이에요. 어려울수록 안쪽만 살짝 다른 닮은꼴도 섞여요.',
+    `인물 사진이 한 장씩 빠르게 지나가요 (장수·속도는 난이도에 따라 달라요). 모두 AI로 만든 가상 인물이에요.`,
+    '같은 사람이라도 모자·안경·수염·머리색 중 하나라도 다르면 다른 얼굴이에요. 사람과 차림이 모두 같아야 "나왔던 얼굴"이에요.',
+    '그중 몇 장(5~7장)은 앞에서 이미 나왔던 얼굴이에요. 어려울수록 같은 사람이 소품 하나만 바꾸고 나오는 닮은꼴도 섞여요.',
     '나왔던 얼굴이 보이면 누구든 바로 "나왔던 거예요!" 버튼을 누르세요.',
     '처음 보는 얼굴에 누르면 팀 실수예요. 실수 2번까지 괜찮아요.',
     '반복된 얼굴을 모두 찾고 실수가 2번 이하이면 성공!'
