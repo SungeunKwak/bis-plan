@@ -44,113 +44,42 @@ const AV = (p, z) => h.avatar ? h.avatar(p, z || 22) : '';
 let confGid = null;
 const LEGS = `<svg class="mt-legs" viewBox="0 0 200 70" aria-hidden="true"><path d="M100 0 V58 M100 30 L40 66 M100 30 L160 66" stroke="#111" stroke-width="5" stroke-linecap="round" fill="none"/><ellipse cx="100" cy="66" rx="80" ry="4" fill="#000" opacity=".12"/></svg>`;
 
-/* ── 얼굴: Pixabay의 AI 생성 인물 사진(가상 인물, Pixabay Content License) 14명 (남 6 · 여 8) ──
+/* ── 얼굴: Pixabay의 AI 생성 인물 사진(가상 인물, Pixabay Content License) 44명 ──
    사진은 눈 위치가 같도록 미리 정렬해 두었다 (games/montage/CREDITS.md).
-   사람마다 fNN.jpg 원본 · _d 머리색 바꿈, 여성은 _t 피부 트러블 · _dt 둘 다.
-   한 장의 얼굴 = 사람 p + 머리색 d + (남) 수염 b / (여) 피부 트러블 t. 하나라도 다르면 다른 얼굴. */
+   한 사람 = 한 장의 얼굴 (fNN.jpg). 같은 사람이 다시 나오면 "나왔던 얼굴". */
 const DIR = 'games/montage/';
-/* m 남성, dk 바꾼 머리색(b 금발 / k 검정), 남성 기준점(0~1): nose 코끝, mouth 입, mw 입 너비, chin 턱, fl/fr 얼굴 좌우, hair 원래 머리색(수염용) */
-const PEOPLE = [
-  { m: 1, dk: 'b', nose: .646, mouth: .712, mw: .159, chin: .857, fl: .293, fr: .724, hair: '#523c2d' },
-  { m: 1, dk: 'k', nose: .638, mouth: .700, mw: .154, chin: .829, fl: .279, fr: .719, hair: '#5b1d0f' },
-  { m: 1, dk: 'b', nose: .640, mouth: .689, mw: .217, chin: .855, fl: .289, fr: .739, hair: '#15201a' },
-  { m: 1, dk: 'b', nose: .637, mouth: .700, mw: .176, chin: .849, fl: .306, fr: .767, hair: '#090605' },
-  { m: 1, dk: 'b', nose: .627, mouth: .688, mw: .174, chin: .845, fl: .274, fr: .729, hair: '#231c1e' },
-  { m: 1, dk: 'b', nose: .611, mouth: .680, mw: .158, chin: .816, fl: .281, fr: .723, hair: '#2d1717' },
-  { m: 0, dk: 'b' }, { m: 0, dk: 'k' }, { m: 0, dk: 'b' }, { m: 0, dk: 'k' },
-  { m: 0, dk: 'k' }, { m: 0, dk: 'b' }, { m: 0, dk: 'b' }, { m: 0, dk: 'b' }
-];
-const NP = PEOPLE.length;
-const DYEC = { b: '#8c6c42', k: '#1b1613' };   // 바꾼 머리색에 맞춘 수염색
-const photo = it => `${DIR}f${String(it.p + 1).padStart(2, '0')}${it.d || it.t ? '_' : ''}${it.d ? 'd' : ''}${it.t ? 't' : ''}.jpg`;
+const NP = 44;
+const photo = it => `${DIR}f${String(it.p + 1).padStart(2, '0')}.jpg`;
 /* 다음에 나올 얼굴 사진을 미리 받아 둔다 */
 const loaded = new Set();
 function warm(seq) {
   if (typeof Image === 'undefined' || !seq) return;
   for (const it of seq) { const u = photo(it); if (!loaded.has(u)) { loaded.add(u); new Image().src = u; } }
 }
-/* 같은 입력이면 늘 같은 수염이 나오도록 고정 난수 */
-function prng(seed) { let x = seed >>> 0 || 1; return () => { x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; x >>>= 0; return x / 4294967296; }; }
-function mixHex(a, b, t) {
-  const p = s => [1, 3, 5].map(k => parseInt(s.slice(k, k + 2), 16));
-  const A = p(a), B = p(b);
-  return '#' + A.map((v, i) => Math.round(v + (B[i] - v) * t).toString(16).padStart(2, '0')).join('');
-}
-const beardCache = {};
-function beardSVG(pi, b, d) {
-  const k = pi + ':' + b + ':' + d; if (beardCache[k]) return beardCache[k];
-  const P = PEOPLE[pi], R = prng(pi * 97 + b * 13 + d * 7 + 5);
-  const base = d ? DYEC[P.dk] : mixHex(P.hair, '#000000', .15);
-  const cx = (P.fl + P.fr) * 50, fw = (P.fr - P.fl) * 100, ny = P.nose * 100, my = P.mouth * 100, mw = P.mw * 100, cy = P.chin * 100;
-  const mTop = ny + .6, mBot = my - 1.5, hw = mw * .62;
-  const f = v => v.toFixed(2);
-  // 수염이 덮는 모양 (콧수염 / 턱수염), 입은 비운다
-  const must = `M${f(cx - hw * 1.08)} ${f(mBot + 1.6)}Q${f(cx - hw * .85)} ${f(mTop + .2)} ${f(cx - hw * .3)} ${f(mTop)}Q${f(cx)} ${f(mTop + 1)} ${f(cx + hw * .3)} ${f(mTop)}Q${f(cx + hw * .85)} ${f(mTop + .2)} ${f(cx + hw * 1.08)} ${f(mBot + 1.6)}Q${f(cx + hw * .6)} ${f(mBot - .2)} ${f(cx)} ${f(mBot + .2)}Q${f(cx - hw * .6)} ${f(mBot - .2)} ${f(cx - hw * 1.08)} ${f(mBot + 1.6)}Z`;
-  const jaw = `M${f(cx - fw * .46)} ${f(ny + .5)}Q${f(cx - fw * .5)} ${f(cy - 3)} ${f(cx - fw * .2)} ${f(cy - .3)}Q${f(cx)} ${f(cy + 2.6)} ${f(cx + fw * .2)} ${f(cy - .3)}Q${f(cx + fw * .5)} ${f(cy - 3)} ${f(cx + fw * .46)} ${f(ny + .5)}Q${f(cx + fw * .34)} ${f(ny + 3)} ${f(cx + hw * 1.1)} ${f(mTop + .6)}L${f(cx - hw * 1.1)} ${f(mTop + .6)}Q${f(cx - fw * .34)} ${f(ny + 3)} ${f(cx - fw * .46)} ${f(ny + .5)}Z`;
-  const mouthHole = `M${f(cx - mw * .5)} ${f(my + .3)}a${f(mw * .5)} 2.3 0 1 0 ${f(mw * 1)} 0a${f(mw * .5)} 2.3 0 1 0 ${f(-mw * 1)} 0Z`;
-  const shape = b === 2 ? jaw + mouthHole : must;
-  let inside = () => true;
-  if (typeof document !== 'undefined' && typeof Path2D !== 'undefined') {
-    const cv = document.createElement('canvas').getContext('2d'), p2 = new Path2D(shape);
-    inside = (x, y) => cv.isPointInPath(p2, x, y, 'evenodd');
-  }
-  const lines = [];
-  const N = b === 2 ? 1300 : 520;
-  const x0 = b === 2 ? cx - fw * .5 : cx - hw * 1.1, x1 = b === 2 ? cx + fw * .5 : cx + hw * 1.1;
-  const y0 = b === 2 ? ny - 3 : mTop - .5, y1 = b === 2 ? cy + 2.8 : mBot + 2;
-  for (let n = 0, tries = 0; n < N && tries < N * 6; tries++) {
-    const x = x0 + (x1 - x0) * R(), y = y0 + (y1 - y0) * R();
-    if (!inside(x, y)) continue; n++;
-    const side = (x - cx) / ((x1 - x0) / 2);
-    const a = b === 2 ? Math.PI / 2 - side * .5 + (R() - .5) * .6 : Math.PI / 2 - side * 1.1 + (R() - .5) * .45;
-    const len = .7 + R() * (b === 2 ? 1.2 : .9), dx = Math.cos(a) * len / 2, dy = Math.sin(a) * len / 2;
-    const c = mixHex(base, R() < .8 ? '#000000' : '#ffffff', R() * (R() < .8 ? .35 : .1));
-    // 가장자리로 갈수록 듬성듬성 (안쪽 깊이 0~1)
-    const e = b === 2 ? 1.6 : .7;
-    const depth = [[e, 0], [-e, 0], [0, e], [0, -e], [e, e], [-e, -e], [e, -e], [-e, e]].filter(([u, v]) => inside(x + u, y + v)).length / 8;
-    if (R() > .25 + depth * .75) continue;
-    lines.push(`<path d="M${f(x - dx)} ${f(y - dy)}q${f(dx + (R() - .5) * .3)} ${f(dy)} ${f(dx * 2)} ${f(dy * 2)}" stroke="${c}" stroke-width="${f(.14 + R() * .12)}" opacity="${f((.3 + R() * .45) * (.5 + depth * .5))}"/>`);
-  }
-  return beardCache[k] = `<g style="mix-blend-mode:multiply"><path d="${shape}" fill="${base}" fill-rule="evenodd" opacity="${b === 2 ? .38 : .55}" filter="url(#${b === 2 ? 'mtblur2' : 'mtblur'})"/>
-    <g fill="none" stroke-linecap="round" filter="url(#mtsoft)">${lines.join('')}</g></g>`;
-}
 function face(it, cls) {
-  if (!it || it.p == null || !PEOPLE[it.p]) return "";
+  if (!it || it.p == null || it.p < 0 || it.p >= NP) return "";
   return `<svg class="mt-face ${cls || ''}" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-    <defs><filter id="mtsoft" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation=".1"/></filter><filter id="mtblur" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation=".8"/></filter><filter id="mtblur2" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="1.5"/></filter></defs>
-    <image href="${photo(it)}" x="0" y="0" width="100" height="100"/>
-    ${it.b && PEOPLE[it.p].m ? beardSVG(it.p, 2, it.d) : ''}</svg>`;
-}
-const key = it => `${it.p}-${it.d}-${it.b}-${it.t}`;
-function rawItem(p) {
-  const m = PEOPLE[p].m;
-  return { p, d: Math.random() < .4 ? 1 : 0, b: m && Math.random() < .45 ? 1 : 0, t: !m && Math.random() < .45 ? 1 : 0 };
+    <image href="${photo(it)}" x="0" y="0" width="100" height="100"/></svg>`;
 }
 function newItem(used) {
   for (;;) {
-    const it = rawItem(h.rnd(NP));
-    if (used.has(key(it))) continue;
-    used.add(key(it)); return it;
+    const p = h.rnd(NP);
+    if (used.has(p)) continue;
+    used.add(p); return { p };
   }
 }
-/* 닮은꼴: 같은 사람에서 머리색 또는 수염(남)·피부 트러블(여) 하나만 바꾼다 */
-function lureOf(src) {
-  const f = h.pick(['d', PEOPLE[src.p].m ? 'b' : 't']), c = Object.assign({}, src);
-  c[f] = src[f] ? 0 : 1;
-  return c;
-}
-/* 난이도: 하 / 중 / 상 — 장수, 한 장 시간(ms), 반복 수, 최소 간격, 허용 실수, 닮은꼴(헷갈리는 얼굴) 수 */
+
+/* 난이도: 하 / 중 / 상 — 장수, 한 장 시간(ms), 반복 수, 최소 간격, 허용 실수 */
 const CFG = [
-  { n: 36, dur: 1600, rep: 5, gap: 4, max: 2, lure: 0 },
-  { n: 40, dur: 1300, rep: 6, gap: 5, max: 2, lure: 4 },
-  { n: 44, dur: 1100, rep: 7, gap: 6, max: 2, lure: 7 }
+  { n: 36, dur: 1600, rep: 5, gap: 4, max: 2 },
+  { n: 40, dur: 1300, rep: 6, gap: 5, max: 2 },
+  { n: 44, dur: 1100, rep: 7, gap: 6, max: 2 }
 ];
 function makeSeq(cf) {
   const N = cf.n;
   for (let tries = 0; tries < 400; tries++) {
     const reps = new Set(h.shuffle(Array.from({ length: N - 6 }, (_, k) => k + 6)).slice(0, cf.rep));
-    const lures = new Set(h.shuffle(Array.from({ length: N - 4 }, (_, k) => k + 4).filter(k => !reps.has(k))).slice(0, cf.lure));
-    const seq = [], used = new Set(), reused = new Set();
+    const seq = [], used = new Set(), reused = new Set();   // 반복이 아닌 얼굴은 모두 다른 사람
     let ok = true;
     for (let j = 0; j < N; j++) {
       if (reps.has(j)) {
@@ -159,16 +88,6 @@ function makeSeq(cf) {
         if (!cand.length) { ok = false; break; }
         const i = h.pick(cand); reused.add(i);
         seq.push(Object.assign({}, seq[i], { rep: i }));
-      } else if (lures.has(j)) {
-        // 앞 얼굴과 한 가지만 다른 닮은꼴 (같은 사람)
-        const src = h.pick(seq.filter(x => x.rep < 0));
-        let it = null;
-        for (let t = 0; t < 30 && !it; t++) {
-          const c = lureOf(src); delete c.rep;
-          if (!used.has(key(c))) it = c;
-        }
-        it = it || newItem(used); used.add(key(it));
-        seq.push(Object.assign({}, it, { rep: -1 }));
       } else seq.push(Object.assign(newItem(used), { rep: -1 }));
     }
     if (ok) return seq;
@@ -189,13 +108,12 @@ BIS.reg('montage', {
   _face: face,
   name: '몽타주', cat: 'coop', tag: '팀 순간 기억', min: 1, time: '약 2분', coop: true, noChat: false,
   diffs: ['36장 · 1.6초 · 반복5', '40장 · 1.3초 · 반복6', '44장 · 1.1초 · 반복7'],
-  blurb: '빠르게 지나가는 인물 사진들. 머리색·수염·피부까지 똑같은 얼굴이 다시 나오면 바로 외쳐라!',
+  blurb: '빠르게 지나가는 인물 사진들. 앞에서 본 얼굴이 다시 나오면 바로 외쳐라!',
   icon: `<svg viewBox="0 0 64 64"><rect x="8" y="8" width="48" height="6" rx="3" fill="#111"/><rect x="12" y="14" width="40" height="34" fill="#fff" stroke="#d0d0d0"/><circle cx="32" cy="31" r="12" fill="#1d4ed8"/><polygon points="32,25 37,34 27,34" fill="#ffd400" stroke="#fff" stroke-width="1.5"/><path d="M32 48v8M32 52l-8 6M32 52l8 6" stroke="#111" stroke-width="2.5" stroke-linecap="round"/></svg>`,
   art: `<svg viewBox="0 0 400 300"><rect width="400" height="300" fill="#efefef"/><ellipse cx="200" cy="272" rx="120" ry="9" fill="#000" opacity=".13"/><rect x="92" y="30" width="216" height="18" rx="9" fill="#1a1a1a"/><rect x="104" y="48" width="192" height="160" fill="#fff"/><rect x="104" y="48" width="192" height="10" fill="#000" opacity=".06"/><circle cx="200" cy="130" r="56" fill="#e63946" stroke="#000" stroke-opacity=".3" stroke-width="2"/><polygon points="200,104 224,148 176,148" fill="#2a9d8f" stroke="#fff" stroke-width="5" stroke-linejoin="round"/><rect x="190" y="208" width="20" height="10" rx="3" fill="#1a1a1a"/><path d="M200 218 V266 M200 238 L150 270 M200 238 L250 270" stroke="#1a1a1a" stroke-width="6" stroke-linecap="round"/><g opacity=".9"><rect x="22" y="196" width="70" height="52" rx="4" fill="#111"/><rect x="30" y="204" width="24" height="24" fill="#fff"/><rect x="60" y="204" width="24" height="24" fill="#fff"/><rect x="36" y="210" width="12" height="12" fill="#1d4ed8"/><circle cx="72" cy="216" r="7" fill="#e63946"/></g><path d="M312 92 l14 -14 M318 112 h20 M312 132 l14 14" stroke="#111" stroke-width="5" stroke-linecap="round"/></svg>`,
   rules: [
     `인물 사진이 한 장씩 빠르게 지나가요 (장수·속도는 난이도에 따라 달라요). 모두 AI로 만든 가상 인물이에요.`,
-    '같은 사람이라도 머리색, 수염(남성), 피부 트러블(여성) 중 하나라도 다르면 다른 얼굴이에요. 모두 같아야 "나왔던 얼굴"이에요.',
-    '그중 몇 장(5~7장)은 앞에서 이미 나왔던 얼굴이에요. 어려울수록 같은 사람이 머리색이나 수염·피부 하나만 바꾸고 나오는 닮은꼴도 섞여요.',
+    '그중 몇 장(5~7장)은 앞에서 이미 나왔던 얼굴이에요.',
     '나왔던 얼굴이 보이면 누구든 바로 "나왔던 거예요!" 버튼을 누르세요.',
     '처음 보는 얼굴에 누르면 팀 실수예요. 실수 2번까지 괜찮아요.',
     '반복된 얼굴을 모두 찾고 실수가 2번 이하이면 성공!'
