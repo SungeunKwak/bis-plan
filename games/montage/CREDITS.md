@@ -4,7 +4,7 @@
 
 ## 인물 사진 (모두 Pixabay "AI generated" 표시가 있는 가상 인물)
 
-실존 인물이 아니라 AI로 만든 얼굴이라 초상권 대상이 없습니다. 게임에서는 눈 위치를 맞춰 정사각형으로 자르고(`fNN.jpg`), 머리색만 바꾼 변형본(`fNN_d.jpg`)을 함께 씁니다.
+실존 인물이 아니라 AI로 만든 얼굴이라 초상권 대상이 없습니다. 게임에서는 눈 위치를 맞춰 정사각형으로 자르고(`fNN.jpg`), 머리·피부 영역 마스크(`fNN_m.png`)로 브라우저에서 피부색·머리색을 바꿔 씁니다.
 
 | 파일 | 원본 |
 |---|---|
@@ -26,11 +26,4 @@
 | f16 | https://pixabay.com/illustrations/ai-generated-woman-beautiful-bob-8946671/ |
 | f17 | https://pixabay.com/illustrations/ai-generated-woman-young-face-look-9327427/ |
 
-## 소품
-
-| 파일 | 원본 |
-|---|---|
-| hat_trilby.png, hat_pith.png, hat_homburg.png | https://pixabay.com/photos/mens-hat-fashion-fashionable-4694534/ (모자 사진 세트에서 잘라 씀) |
-| glasses.png | https://pixabay.com/vectors/glasses-frame-black-306695/ |
-
-동그란 금속테 안경, 보잉 선글라스, 콧수염·턱수염은 `games/montage.js`에서 SVG로 직접 그립니다.
+콧수염·턱수염은 `games/montage.js`에서 SVG로 직접 그립니다.

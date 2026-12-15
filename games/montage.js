@@ -46,42 +46,117 @@ const LEGS = `<svg class="mt-legs" viewBox="0 0 200 70" aria-hidden="true"><path
 
 /* ── 얼굴: Pixabay의 AI 생성 인물 사진(가상 인물, Pixabay Content License) 17명 ──
    사진은 눈 위치가 같도록 미리 정렬해 두었다 (games/montage/CREDITS.md).
-   한 장의 얼굴 = 사람 p + 모자 h + 안경 g + 수염 b + 머리색 d. 하나라도 다르면 다른 얼굴. */
+   fNN_m.png = 영역 마스크 (반 해상도, 위: R 머리 · G 피부, 아래: R 넓힌 피부).
+   한 장의 얼굴 = 사람 p + 피부색 s + 머리색 d + 수염 b. 하나라도 다르면 다른 얼굴. */
 const DIR = 'games/montage/';
-/* 기준점(0~1): brow 눈썹, nose 코끝, mouth 입, mw 입 너비, chin 턱, fl/fr 얼굴 좌우, top 이마 위, hy 머리 밝기 */
+/* 피부색 3계열: 0 백인 · 1 황인 · 2 흑인 (사진 속 원래 계열 c 를 기준으로 비율만큼 바꾼다) */
+const TONE = ['#e2b8a4', '#dbb08c', '#704a31'];
+const HAIRC = [null, '#1c1512', '#3f2617', '#5a2a16'];   // 검정 · 짙은 갈색 · 적갈색
+/* c 원래 피부 계열, ha 바꿀 머리색(0 = 안 바꿈), hs 머리 밝기(하위·중간·상위), sk 피부 평균색,
+   기준점(0~1): nose 코끝, mouth 입, mw 입 너비, chin 턱, fl/fr 얼굴 좌우 */
 const PEOPLE = [
-  { m: 1, bd: 1, dy: 1, nose: .646, mouth: .712, mw: .159, chin: .857, fl: .293, fr: .724, top: .258, hair: '#754d42', hy: .335 },
-  { m: 1, bd: 1, dy: 1, nose: .638, mouth: .700, mw: .154, chin: .829, fl: .279, fr: .719, top: .268, hair: '#661c0c', hy: .17 },
-  { m: 1, bd: 1, dy: 1, nose: .640, mouth: .689, mw: .217, chin: .855, fl: .289, fr: .739, top: .235, hair: '#131c17', hy: .103 },
-  { m: 1, bd: 1, dy: 1, nose: .637, mouth: .700, mw: .176, chin: .849, fl: .306, fr: .767, top: .251, hair: '#1a1412', hy: .01 },
-  { m: 1, bd: 1, dy: 1, nose: .627, mouth: .688, mw: .174, chin: .845, fl: .274, fr: .729, top: .284, hair: '#211c1f', hy: .118 },
-  { m: 1, bd: 0, dy: 1, nose: .597, mouth: .694, mw: .234, chin: .903, fl: .272, fr: .726, top: .267, hair: '#592d1d', hy: .21 },
-  { m: 1, bd: 0, dy: 1, nose: .664, mouth: .737, mw: .172, chin: .894, fl: .228, fr: .695, top: .250, hair: '#a78c76', hy: .567 },
-  { m: 1, bd: 0, dy: 1, nose: .660, mouth: .730, mw: .170, chin: .887, fl: .196, fr: .665, top: .236, hair: '#534238', hy: .273 },
-  { m: 1, bd: 0, dy: 0, nose: .641, mouth: .709, mw: .161, chin: .858, fl: .337, fr: .796, top: .222, hair: '#6d5f54', hy: .382 },
-  { m: 0, bd: 0, dy: 1, nose: .645, mouth: .698, mw: .174, chin: .839, fl: .313, fr: .790, top: .226, hair: '#242121', hy: .135 },
-  { m: 0, bd: 0, dy: 1, nose: .630, mouth: .696, mw: .173, chin: .825, fl: .292, fr: .703, top: .253, hair: '#89827f', hy: .516 },
-  { m: 0, bd: 0, dy: 1, nose: .599, mouth: .673, mw: .164, chin: .808, fl: .303, fr: .695, top: .251, hair: '#443e44', hy: .251 },
-  { m: 0, bd: 0, dy: 1, nose: .643, mouth: .709, mw: .198, chin: .872, fl: .302, fr: .724, top: .240, hair: '#756255', hy: .399 },
-  { m: 0, bd: 0, dy: 1, nose: .623, mouth: .684, mw: .175, chin: .823, fl: .289, fr: .704, top: .271, hair: '#abaa9e', hy: .667 },
-  { m: 0, bd: 0, dy: 1, nose: .622, mouth: .677, mw: .142, chin: .785, fl: .286, fr: .707, top: .264, hair: '#26201e', hy: .132 },
-  { m: 0, bd: 0, dy: 1, nose: .610, mouth: .658, mw: .205, chin: .810, fl: .293, fr: .705, top: .263, hair: '#100e10', hy: .059 },
-  { m: 0, bd: 0, dy: 1, nose: .611, mouth: .662, mw: .216, chin: .816, fl: .298, fr: .715, top: .257, hair: '#1c131f', hy: .088 }
+  { m: 1, bd: 1, c: 0, ha: 1, hs: [.091, .236, .456], sk: [.829, .632, .546], nose: .646, mouth: .712, mw: .159, chin: .857, fl: .293, fr: .724, hair: '#754d42' },
+  { m: 1, bd: 1, c: 0, ha: 1, hs: [.042, .155, .336], sk: [.808, .641, .564], nose: .638, mouth: .700, mw: .154, chin: .829, fl: .279, fr: .719, hair: '#661c0c' },
+  { m: 1, bd: 1, c: 1, ha: 3, hs: [.026, .105, .25], sk: [.826, .678, .487], nose: .640, mouth: .689, mw: .217, chin: .855, fl: .289, fr: .739, hair: '#131c17' },
+  { m: 1, bd: 1, c: 1, ha: 0, hs: [0, .008, .125], sk: [.656, .467, .373], nose: .637, mouth: .700, mw: .176, chin: .849, fl: .306, fr: .767, hair: '#1a1412' },
+  { m: 1, bd: 1, c: 0, ha: 2, hs: [.052, .115, .2], sk: [.577, .442, .379], nose: .627, mouth: .688, mw: .174, chin: .845, fl: .274, fr: .729, hair: '#211c1f' },
+  { m: 1, bd: 0, c: 0, ha: 1, hs: [.018, .189, .38], sk: [.86, .644, .599], nose: .597, mouth: .694, mw: .234, chin: .903, fl: .272, fr: .726 },
+  { m: 1, bd: 0, c: 0, ha: 2, hs: [.368, .601, .847], sk: [.647, .472, .391], nose: .664, mouth: .737, mw: .172, chin: .894, fl: .228, fr: .695 },
+  { m: 1, bd: 0, c: 0, ha: 2, hs: [.073, .208, .441], sk: [.414, .298, .245], nose: .660, mouth: .730, mw: .170, chin: .887, fl: .196, fr: .665 },
+  { m: 1, bd: 0, c: 0, ha: 0, hs: [.038, .281, .708], sk: [.385, .299, .268], nose: .641, mouth: .709, mw: .161, chin: .858, fl: .337, fr: .796 },
+  { m: 0, bd: 0, c: 1, ha: 3, hs: [.003, .047, .28], sk: [.755, .573, .483], nose: .645, mouth: .698, mw: .174, chin: .839, fl: .313, fr: .790 },
+  { m: 0, bd: 0, c: 0, ha: 2, hs: [.017, .258, .756], sk: [.63, .462, .378], nose: .630, mouth: .696, mw: .173, chin: .825, fl: .292, fr: .703 },
+  { m: 0, bd: 0, c: 2, ha: 3, hs: [.081, .231, .369], sk: [.532, .388, .318], nose: .599, mouth: .673, mw: .164, chin: .808, fl: .303, fr: .695 },
+  { m: 0, bd: 0, c: 0, ha: 1, hs: [.074, .385, .606], sk: [.608, .462, .392], nose: .643, mouth: .709, mw: .198, chin: .872, fl: .302, fr: .724 },
+  { m: 0, bd: 0, c: 0, ha: 2, hs: [.502, .648, .849], sk: [.584, .474, .374], nose: .623, mouth: .684, mw: .175, chin: .823, fl: .289, fr: .704 },
+  { m: 0, bd: 0, c: 0, ha: 3, hs: [.035, .09, .231], sk: [.553, .431, .366], nose: .622, mouth: .677, mw: .142, chin: .785, fl: .286, fr: .707 },
+  { m: 0, bd: 0, c: 0, ha: 2, hs: [.004, .041, .207], sk: [.696, .5, .412], nose: .610, mouth: .658, mw: .205, chin: .810, fl: .293, fr: .705 },
+  { m: 0, bd: 0, c: 2, ha: 3, hs: [.012, .077, .167], sk: [.575, .369, .342], nose: .611, mouth: .662, mw: .216, chin: .816, fl: .298, fr: .715 }
 ];
 const NP = PEOPLE.length;
-const pfile = (i, d) => `${DIR}f${String(i + 1).padStart(2, '0')}${d ? '_d' : ''}.jpg`;
-/* 모자 사진: 파일, 가로:세로, 머리둘레 폭(모자 폭 대비), 머리 중심 x, 머리가 들어가는 높이(모자 높이 대비) */
-const HATS = [null,
-  { f: 'hat_trilby.png', ar: 408 / 280, cw: .64, cx: .50, oy: .74, k: 1.18 },
-  { f: 'hat_pith.png', ar: 452 / 290, cw: .68, cx: .47, oy: .76, k: 1.22 },
-  { f: 'hat_homburg.png', ar: 430 / 260, cw: .64, cx: .46, oy: .70, k: 1.18 }];
-const EYE = 47, IODU = 20;   // 정렬 기준: 눈 높이 47%, 눈 사이 20%
+const fname = i => `${DIR}f${String(i + 1).padStart(2, '0')}`;
+
+/* 색 바꾸기 — 사진을 캔버스에 올려 마스크 영역만 다시 칠한다. 결과는 data URL 로 보관 */
+const LIN = Array.from({ length: 256 }, (_, v) => { v /= 255; return v <= .04045 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); });
+const toS = v => v <= 0 ? 0 : v >= 1 ? 255 : 255 * (v <= .0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - .055);
+const hexL = s => [1, 3, 5].map(k => LIN[parseInt(s.slice(k, k + 2), 16)]);
+const yOf = c => .2126 * c[0] + .7152 * c[1] + .0722 * c[2];
+const src = [];          // 사람별 { img, msk, wide } 픽셀
+const varURL = {};       // `${p}-${s}-${d}` → data URL
 let preloaded = false;
 function preload() {
-  if (preloaded || typeof Image === 'undefined') return; preloaded = true;
-  for (let i = 0; i < NP; i++) { new Image().src = pfile(i, 0); if (PEOPLE[i].dy) new Image().src = pfile(i, 1); }
-  for (const x of HATS) if (x) new Image().src = DIR + x.f;
-  new Image().src = DIR + 'glasses.png';
+  if (preloaded || typeof Image === 'undefined' || typeof document === 'undefined') return; preloaded = true;
+  for (let i = 0; i < NP; i++) {
+    const a = new Image(), m = new Image(); let n = 0;
+    const done = () => {
+      if (++n < 2) return;
+      const cv = document.createElement('canvas'); cv.width = cv.height = 360;
+      const c = cv.getContext('2d', { willReadFrequently: true });
+      c.drawImage(a, 0, 0, 360, 360); const img = c.getImageData(0, 0, 360, 360);
+      c.clearRect(0, 0, 360, 360); c.drawImage(m, 0, 0, 180, 180, 0, 0, 360, 360); const msk = c.getImageData(0, 0, 360, 360);
+      c.clearRect(0, 0, 360, 360); c.drawImage(m, 0, 180, 180, 180, 0, 0, 360, 360); const wide = c.getImageData(0, 0, 360, 360);
+      src[i] = { img, msk, wide };
+    };
+    a.onload = m.onload = done; a.src = fname(i) + '.jpg'; m.src = fname(i) + '_m.png';
+  }
+}
+function ramp(T) {   // 밝기 → 머리색 (그림자 · 목표색 · 윤기)
+  const s = T.map(v => v * .15), w = T.map(v => { const u = Math.min(1, v * 2.6); return u + (1 - u) * .06; });
+  return u => u < .5 ? s.map((v, k) => v + (T[k] - v) * (u * 2)) : T.map((v, k) => v + (w[k] - v) * ((u - .5) * 2));
+}
+function render(p, s, d) {
+  const P = PEOPLE[p], S = src[p]; if (!S) return null;
+  const px = S.img.data, mk = S.msk.data, wd = S.wide.data, out = new Uint8ClampedArray(px);
+  let sk = null, hr = null;
+  if (s !== P.c) {
+    const T = hexL(TONE[s]), F = hexL(TONE[P.c]), M = P.sk.map(v => LIN[Math.round(v * 255)]);
+    const ratio = yOf(T) / yOf(F);
+    sk = { f: T.map((v, k) => v / F[k]), lighten: ratio > 1.25, darker: ratio < .8, yM: yOf(M), yT: yOf(M) * ratio,
+      cT: T.map(v => v / yOf(T)), cM: M.map(v => v / yOf(M)) };
+  }
+  if (d && P.ha) hr = { f: ramp(hexL(HAIRC[P.ha])), md: P.hs[1], rg: Math.max(P.hs[2] - P.hs[0], P.hs[1] < .06 ? .34 : .22) };
+  for (let i = 0; i < px.length; i += 4) {
+    const ws = (sk ? (sk.darker ? Math.max(mk[i + 1], wd[i]) : mk[i + 1]) : 0) / 255, wh = hr ? mk[i] / 255 : 0;
+    if (ws < .01 && wh < .01) continue;
+    const r0 = LIN[px[i]], g0 = LIN[px[i + 1]], b0 = LIN[px[i + 2]];
+    let r = r0, g = g0, b = b0;
+    if (ws >= .01) {
+      let R, G, B;
+      if (!sk.lighten) { R = r0 * sk.f[0]; G = g0 * sk.f[1]; B = b0 * sk.f[2]; }
+      else {   // 밝게: 대비를 조금 줄여 올리고 하이라이트는 부드럽게 눌러 하얗게 날지 않게
+        const y = yOf([r0, g0, b0]) + 1e-5;
+        let y2 = sk.yT * Math.pow(y / sk.yM, .78);
+        if (y2 > .55) y2 = .55 + .45 * (1 - Math.exp(-(y2 - .55) / .45));
+        R = (sk.cT[0] + (r0 / y - sk.cM[0]) * .7) * y2; G = (sk.cT[1] + (g0 / y - sk.cM[1]) * .7) * y2; B = (sk.cT[2] + (b0 / y - sk.cM[2]) * .7) * y2;
+      }
+      R = Math.max(0, R); G = Math.max(0, G); B = Math.max(0, B);
+      const mx = Math.max(R, G, B); if (mx > 1) { R /= mx; G /= mx; B /= mx; }
+      r += (R - r) * ws; g += (G - g) * ws; b += (B - b) * ws;
+    }
+    if (wh >= .01) {
+      const Y = (.2126 * px[i] + .7152 * px[i + 1] + .0722 * px[i + 2]) / 255;
+      const c = hr.f(Math.max(0, Math.min(.85, .5 + (Y - hr.md) / hr.rg)));
+      r += (c[0] - r) * wh; g += (c[1] - g) * wh; b += (c[2] - b) * wh;
+    }
+    out[i] = toS(r); out[i + 1] = toS(g); out[i + 2] = toS(b);
+  }
+  const cv = document.createElement('canvas'); cv.width = cv.height = 360;
+  cv.getContext('2d').putImageData(new ImageData(out, 360, 360), 0, 0);
+  return cv.toDataURL('image/jpeg', .88);
+}
+/* 얼굴 사진 주소. 아직 준비가 안 됐으면 null */
+function photo(it) {
+  const P = PEOPLE[it.p], d = it.d && P.ha ? 1 : 0, s = it.s == null ? P.c : it.s;
+  if (s === P.c && !d) return fname(it.p) + '.jpg';
+  const k = `${it.p}-${s}-${d}`;
+  if (!varURL[k] && src[it.p]) varURL[k] = render(it.p, s, d);
+  return varURL[k] || null;
+}
+/* 다음에 나올 얼굴을 미리 만들어 둔다 (한 번에 budget ms 까지) */
+function warm(seq, budget) {
+  preload(); if (!seq) return;
+  const t0 = Date.now();
+  for (const it of seq) { if (Date.now() - t0 > budget) return; photo(it); }
 }
 /* 같은 입력이면 늘 같은 수염이 나오도록 고정 난수 */
 function prng(seed) { let x = seed >>> 0 || 1; return () => { x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; x >>>= 0; return x / 4294967296; }; }
@@ -94,7 +169,7 @@ const beardCache = {};
 function beardSVG(pi, b, d) {
   const k = pi + ':' + b + ':' + d; if (beardCache[k]) return beardCache[k];
   const P = PEOPLE[pi], R = prng(pi * 97 + b * 13 + d * 7 + 5);
-  const base = d ? (P.hy < .32 ? '#7a4a24' : '#2e2119') : (P.hy > .45 ? mixHex(P.hair, '#77716a', .35) : mixHex(P.hair, '#000000', .15));
+  const base = d ? mixHex(HAIRC[P.ha], '#000000', .12) : mixHex(P.hair, '#000000', .15);
   const cx = (P.fl + P.fr) * 50, fw = (P.fr - P.fl) * 100, ny = P.nose * 100, my = P.mouth * 100, mw = P.mw * 100, cy = P.chin * 100;
   const mTop = ny + .6, mBot = my - 1.5, hw = mw * .62;
   const f = v => v.toFixed(2);
@@ -128,43 +203,20 @@ function beardSVG(pi, b, d) {
   return beardCache[k] = `<g style="mix-blend-mode:multiply"><path d="${shape}" fill="${base}" fill-rule="evenodd" opacity="${b === 2 ? .38 : .55}" filter="url(#${b === 2 ? 'mtblur2' : 'mtblur'})"/>
     <g fill="none" stroke-linecap="round" filter="url(#mtsoft)">${lines.join('')}</g></g>`;
 }
-function glassesSVG(g) {
-  const L = 50 - IODU / 2, Rr = 50 + IODU / 2, y = EYE + .4;
-  if (g === 1) { const w = IODU * 2.25, ht = w / 2; return `<image href="${DIR}glasses.png" x="${50 - w / 2}" y="${y - ht * .47}" width="${w}" height="${ht}" opacity=".96"/>`; }
-  if (g === 2) {   // 얇은 금속 동그란 안경
-    const r = 8.2, col = '#b8925a';
-    return `<g fill="none" stroke="${col}" stroke-width=".85"><circle cx="${L}" cy="${y}" r="${r}" fill="rgba(255,255,255,.06)"/><circle cx="${Rr}" cy="${y}" r="${r}" fill="rgba(255,255,255,.06)"/>
-      <path d="M${L + r} ${y - 1.2}q${(Rr - L - 2 * r) / 2} -2.4 ${Rr - L - 2 * r} 0" stroke-width=".7"/><path d="M${L - r} ${y - 1}l-6 -1.4M${Rr + r} ${y - 1}l6 -1.4" stroke-width=".7"/></g>
-      <path d="M${L - 4.6} ${y - 4.4}a${r - 1.6} ${r - 1.6} 0 0 1 4 -2.4M${Rr - 4.6} ${y - 4.4}a${r - 1.6} ${r - 1.6} 0 0 1 4 -2.4" stroke="#fff" stroke-width=".7" opacity=".55" fill="none" stroke-linecap="round"/>`;
-  }
-  // 보잉 선글라스
-  const lens = cx => `M${cx - 8.6} ${y - 4.6}q8.6 -2.2 17.2 0q.8 6 -2.6 9.6q-3.6 3.2 -7.4 2.4q-4.8 -.8 -6.4 -5q-1 -3.4 -.8 -7z`;
-  const mirror = cx => `M${cx + 8.6} ${y - 4.6}q-8.6 -2.2 -17.2 0q-.8 6 2.6 9.6q3.6 3.2 7.4 2.4q4.8 -.8 6.4 -5q1 -3.4 .8 -7z`;
-  return `<defs><linearGradient id="mtsg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0d1117" stop-opacity=".96"/><stop offset="1" stop-color="#3b4654" stop-opacity=".9"/></linearGradient></defs>
-    <g stroke="#a7a9ad" stroke-width=".6" fill="url(#mtsg)"><path d="${mirror(L)}"/><path d="${lens(Rr)}"/></g>
-    <path d="M${L + 8.4} ${y - 4.4}q${(Rr - L - 16.8) / 2} -2 ${Rr - L - 16.8} 0M${L + 8} ${y - 2.6}q${(Rr - L - 16) / 2} -1.2 ${Rr - L - 16} 0M${L - 8.6} ${y - 4.4}l-5.4 -.6M${Rr + 8.6} ${y - 4.4}l5.4 -.6" stroke="#a7a9ad" stroke-width=".55" fill="none"/>
-    <path d="M${L - 5} ${y - 2.6}l3 -1M${Rr - 5} ${y - 2.6}l3 -1" stroke="#fff" stroke-width=".8" opacity=".35" stroke-linecap="round"/>`;
-}
-function hatSVG(pi, hh) {
-  const H = HATS[hh], P = PEOPLE[pi];
-  const head = (P.fr - P.fl) * 100 * H.k, w = head / H.cw, ht = w / H.ar;
-  const fx = (P.fl + P.fr) * 50, x = fx - w * H.cx, y = P.top * 100 + 5 - ht * H.oy;
-  return `<image href="${DIR}${H.f}" x="${x.toFixed(2)}" y="${y.toFixed(2)}" width="${w.toFixed(2)}" height="${ht.toFixed(2)}" filter="url(#mtshade)"/>`;
-}
 function face(it, cls) {
   preload(); if (!it || it.p == null || !PEOPLE[it.p]) return "";
-  const P = PEOPLE[it.p];
+  const url = photo(it);
+  if (!url) return `<svg class="mt-face ${cls || ''}" data-wait="1" viewBox="0 0 100 100" aria-hidden="true"><text x="50" y="54" text-anchor="middle" font-size="8" fill="#888">불러오는 중…</text></svg>`;
   return `<svg class="mt-face ${cls || ''}" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-    <defs><filter id="mtsoft" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation=".1"/></filter><filter id="mtblur" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation=".8"/></filter><filter id="mtblur2" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="1.5"/></filter>
-    <filter id="mtshade" x="-10%" y="-10%" width="120%" height="140%"><feDropShadow dx="0" dy="1.6" stdDeviation="1.4" flood-color="#000" flood-opacity=".35"/></filter></defs>
-    <image href="${pfile(it.p, it.d && P.dy)}" x="0" y="0" width="100" height="100"/>
-    ${it.b ? beardSVG(it.p, it.b, it.d) : ''}${it.g ? glassesSVG(it.g) : ''}${it.h ? hatSVG(it.p, it.h) : ''}</svg>`;
+    <defs><filter id="mtsoft" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation=".1"/></filter><filter id="mtblur" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation=".8"/></filter><filter id="mtblur2" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="1.5"/></filter></defs>
+    <image href="${url}" x="0" y="0" width="100" height="100"/>
+    ${it.b ? beardSVG(it.p, it.b, it.d && PEOPLE[it.p].ha ? 1 : 0) : ''}</svg>`;
 }
-const key = it => `${it.p}-${it.h}-${it.g}-${it.b}-${it.d}`;
+const key = it => `${it.p}-${it.s}-${it.d}-${it.b}`;
 const wpick = ws => { let r = Math.random() * ws.reduce((a, b) => a + b, 0); for (let i = 0; i < ws.length; i++) { r -= ws[i]; if (r < 0) return i; } return 0; };
 function rawItem(p) {
   const P = PEOPLE[p];
-  return { p, h: wpick([4, 2, 2, 2]), g: wpick([4, 2, 2, 2]), b: P.bd ? wpick([5, 2.5, 2.5]) : 0, d: P.dy && Math.random() < .3 ? 1 : 0 };
+  return { p, s: h.rnd(3), d: P.ha && Math.random() < .35 ? 1 : 0, b: P.bd ? wpick([5, 2.5, 2.5]) : 0 };
 }
 function newItem(used) {
   for (;;) {
@@ -173,12 +225,12 @@ function newItem(used) {
     used.add(key(it)); return it;
   }
 }
-/* 닮은꼴: 같은 사람에서 소품 하나만 바꾼다 */
+/* 닮은꼴: 같은 사람에서 피부색·머리색·수염 중 하나만 바꾼다 */
 function lureOf(src) {
-  const P = PEOPLE[src.p], opts = ['h', 'g'];
-  if (P.bd) opts.push('b'); if (P.dy) opts.push('d');
+  const P = PEOPLE[src.p], opts = ['s'];
+  if (P.bd) opts.push('b'); if (P.ha) opts.push('d');
   const f = h.pick(opts), c = Object.assign({}, src);
-  const n = { h: 4, g: 4, b: 3, d: 2 }[f];
+  const n = { s: 3, b: 3, d: 2 }[f];
   c[f] = (src[f] + 1 + h.rnd(n - 1)) % n;
   return c;
 }
@@ -203,7 +255,7 @@ function makeSeq(cf) {
         const i = h.pick(cand); reused.add(i);
         seq.push(Object.assign({}, seq[i], { rep: i }));
       } else if (lures.has(j)) {
-        // 앞 얼굴과 소품 하나만 다른 닮은꼴 (같은 사람)
+        // 앞 얼굴과 한 가지만 다른 닮은꼴 (같은 사람)
         const src = h.pick(seq.filter(x => x.rep < 0));
         let it = null;
         for (let t = 0; t < 30 && !it; t++) {
@@ -232,13 +284,13 @@ BIS.reg('montage', {
   _face: face,
   name: '몽타주', cat: 'coop', tag: '팀 순간 기억', min: 1, time: '약 2분', coop: true, noChat: false,
   diffs: ['36장 · 1.6초 · 반복5', '40장 · 1.3초 · 반복6', '44장 · 1.1초 · 반복7'],
-  blurb: '빠르게 지나가는 인물 사진들. 모자·안경·수염까지 똑같은 얼굴이 다시 나오면 바로 외쳐라!',
+  blurb: '빠르게 지나가는 인물 사진들. 피부색·머리색까지 똑같은 얼굴이 다시 나오면 바로 외쳐라!',
   icon: `<svg viewBox="0 0 64 64"><rect x="8" y="8" width="48" height="6" rx="3" fill="#111"/><rect x="12" y="14" width="40" height="34" fill="#fff" stroke="#d0d0d0"/><circle cx="32" cy="31" r="12" fill="#1d4ed8"/><polygon points="32,25 37,34 27,34" fill="#ffd400" stroke="#fff" stroke-width="1.5"/><path d="M32 48v8M32 52l-8 6M32 52l8 6" stroke="#111" stroke-width="2.5" stroke-linecap="round"/></svg>`,
   art: `<svg viewBox="0 0 400 300"><rect width="400" height="300" fill="#efefef"/><ellipse cx="200" cy="272" rx="120" ry="9" fill="#000" opacity=".13"/><rect x="92" y="30" width="216" height="18" rx="9" fill="#1a1a1a"/><rect x="104" y="48" width="192" height="160" fill="#fff"/><rect x="104" y="48" width="192" height="10" fill="#000" opacity=".06"/><circle cx="200" cy="130" r="56" fill="#e63946" stroke="#000" stroke-opacity=".3" stroke-width="2"/><polygon points="200,104 224,148 176,148" fill="#2a9d8f" stroke="#fff" stroke-width="5" stroke-linejoin="round"/><rect x="190" y="208" width="20" height="10" rx="3" fill="#1a1a1a"/><path d="M200 218 V266 M200 238 L150 270 M200 238 L250 270" stroke="#1a1a1a" stroke-width="6" stroke-linecap="round"/><g opacity=".9"><rect x="22" y="196" width="70" height="52" rx="4" fill="#111"/><rect x="30" y="204" width="24" height="24" fill="#fff"/><rect x="60" y="204" width="24" height="24" fill="#fff"/><rect x="36" y="210" width="12" height="12" fill="#1d4ed8"/><circle cx="72" cy="216" r="7" fill="#e63946"/></g><path d="M312 92 l14 -14 M318 112 h20 M312 132 l14 14" stroke="#111" stroke-width="5" stroke-linecap="round"/></svg>`,
   rules: [
     `인물 사진이 한 장씩 빠르게 지나가요 (장수·속도는 난이도에 따라 달라요). 모두 AI로 만든 가상 인물이에요.`,
-    '같은 사람이라도 모자·안경·수염·머리색 중 하나라도 다르면 다른 얼굴이에요. 사람과 차림이 모두 같아야 "나왔던 얼굴"이에요.',
-    '그중 몇 장(5~7장)은 앞에서 이미 나왔던 얼굴이에요. 어려울수록 같은 사람이 소품 하나만 바꾸고 나오는 닮은꼴도 섞여요.',
+    '같은 사람이라도 피부색(백인·황인·흑인)·머리색·수염 중 하나라도 다르면 다른 얼굴이에요. 모두 같아야 "나왔던 얼굴"이에요.',
+    '그중 몇 장(5~7장)은 앞에서 이미 나왔던 얼굴이에요. 어려울수록 같은 사람이 피부색이나 머리색 하나만 바꾸고 나오는 닮은꼴도 섞여요.',
     '나왔던 얼굴이 보이면 누구든 바로 "나왔던 거예요!" 버튼을 누르세요.',
     '처음 보는 얼굴에 누르면 팀 실수예요. 실수 2번까지 괜찮아요.',
     '반복된 얼굴을 모두 찾고 실수가 2번 이하이면 성공!'
@@ -315,7 +367,8 @@ BIS.reg('montage', {
   onTick(c) {
     const st = c.st, el = document.getElementById('mt-slide'); if (!el || !st) return;
     const s = slideHTML(st);
-    if (el.dataset.i !== String(s.i) || s.i < 0) { el.innerHTML = s.html; el.dataset.i = s.i; }
+    if (s.i < st.n) warm(st.seq.slice(Math.max(0, s.i)), s.i < 0 ? 25 : 8);
+    if (el.dataset.i !== String(s.i) || s.i < 0 || el.querySelector('[data-wait]')) { el.innerHTML = s.html; el.dataset.i = s.i; }
     const bar = document.getElementById('mt-bar'); if (bar) { const w = Math.max(0, Math.min(100, (s.i + 1) / st.n * 100)) + '%'; if (bar.style.width !== w) bar.style.width = w; }
     const pg = document.getElementById('mt-prog'); if (pg && pg.textContent !== s.prog) pg.textContent = s.prog;
     const b = document.getElementById('mt-buzz');
