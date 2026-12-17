@@ -576,13 +576,37 @@ function needName() {
 }
 
 /* ---------- 렌더링 ---------- */
+/* 입력 중인 칸(inp)을 DOM에서 떼지 않고 그 주변만 새 화면으로 바꾼다.
+   입력칸을 새로 만들면 한글 조합이 끊겨 자음·모음이 따로 입력된다 (다른 사람의 행동으로 화면이 바뀔 때).
+   새 화면에 같은 자리의 입력칸이 없으면 아무것도 바꾸지 않고 false. */
+function patchAround(el, inp, html) {
+  if (!/^(INPUT|TEXTAREA)$/.test(inp.tagName) || inp.dataset.keep === 'no') return false;
+  const t = document.createElement('template'); t.innerHTML = html;
+  const path = (n, root) => { const r = []; for (; n && n !== root; n = n.parentNode) r.unshift(n); return r; };
+  const neu = t.content.getElementById(inp.id);
+  if (!neu || neu.type !== inp.type) return false;
+  const A = path(inp, el), B = path(neu, t.content);
+  if (A.length !== B.length || A.some((n, i) => n.tagName !== B[i].tagName || n.id !== B[i].id)) return false;
+  A.forEach((o, i) => {
+    const n = B[i], par = o.parentNode;
+    while (o.previousSibling) o.previousSibling.remove();
+    while (o.nextSibling) o.nextSibling.remove();
+    while (n.previousSibling) par.insertBefore(n.parentNode.firstChild, o);
+    while (n.nextSibling) par.appendChild(n.nextSibling);
+    for (const k of o.getAttributeNames()) if (!n.hasAttribute(k)) o.removeAttribute(k);
+    for (const k of n.getAttributeNames()) if (!(o === inp && k === 'value') && o.getAttribute(k) !== n.getAttribute(k)) o.setAttribute(k, n.getAttribute(k));
+  });
+  return true;
+}
 function setHTML(el, html) {
   if (!el || el._h === html) return false;
-  const ae = document.activeElement, fid = ae && el.contains(ae) ? ae.id : '';
+  const ae = document.activeElement; let fid = ae && el.contains(ae) ? ae.id : '';
   const ss = fid && ae.selectionStart != null ? ae.selectionStart : null;
   const vals = {}; el.querySelectorAll('input[id],textarea[id],select[id]').forEach(i => { if (i.type !== 'checkbox') vals[i.id] = i.value; });
-  el.innerHTML = html; el._h = html;
-  for (const id in vals) { const x = document.getElementById(id); if (x && x.dataset.keep !== 'no' && x.type !== 'checkbox') x.value = vals[id]; }
+  if (fid && patchAround(el, ae, html)) fid = '';   // 입력 중인 칸은 그대로 두었으니 포커스를 되돌릴 필요가 없다
+  else el.innerHTML = html;
+  el._h = html;
+  for (const id in vals) { const x = document.getElementById(id); if (x && x !== ae && x.dataset.keep !== 'no' && x.type !== 'checkbox') x.value = vals[id]; }
   if (fid) { const x = document.getElementById(fid); if (x) { x.focus(); if (ss != null) try { x.setSelectionRange(ss, ss); } catch (e) {} } }
   return true;
 }
